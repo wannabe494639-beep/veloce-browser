@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   arm64-debug-apk:
@@ -95,3 +95,25 @@ jobs:
           path: src-tauri/gen/android/app/build/outputs/apk/ci-artifact/*
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish public Android test release
+        if: contains(github.event.head_commit.message, '[android-test-release]')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="android-test-v${version}"
+          notes_file="$(mktemp)"
+          cat > "$notes_file" <<'NOTES'
+          Öffentlicher Android-Testbuild für ARM64-Geräte.
+
+          Dies ist eine Debug-/Testversion, keine stabile Release-Version. Mindestanforderung: Android 7.0 (API 24). Wegen der Debug-Signatur lässt sich die App eventuell nicht über eine anders signierte Installation aktualisieren. Vor einer nötigen Deinstallation bitte Browserdaten sichern.
+          NOTES
+          gh release create "$tag" \
+            "src-tauri/gen/android/app/build/outputs/apk/ci-artifact/veloce-android-arm64-debug.apk#Veloce-Android-arm64-Testbuild.apk" \
+            "src-tauri/gen/android/app/build/outputs/apk/ci-artifact/SHA256SUMS.txt" \
+            --title "Veloce Android Testbuild ${version}" \
+            --notes-file "$notes_file" \
+            --prerelease \
+            --target "$GITHUB_SHA"
