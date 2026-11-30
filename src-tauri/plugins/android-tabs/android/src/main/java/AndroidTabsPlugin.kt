@@ -280,12 +280,10 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
                 applyLayout()
             }
         }
-        // The shell WebView is resized to the browser toolbar while a page is
-        // active. Reusing its original layout params here can make the new root
-        // container inherit that short height (or WRAP_CONTENT), clipping the
-        // start page and leaving the rest of the screen black. The native root
-        // must always own the complete Activity content area; only its children
-        // are resized by applyLayout().
+        // The shell WebView shrinks to the browser toolbar while a page is
+        // active. Its original layout params can therefore clip this new root
+        // to the toolbar height. Keep the native root full-size and resize only
+        // its children in applyLayout().
         val containerParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -569,9 +567,9 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             viewportHeight = (args.height * density).toInt().coerceAtLeast(200)
             chromeHeight = (args.chromeHeight * density).toInt().coerceIn(0, (viewportHeight * 0.6f).toInt())
             chromePosition = if (args.chromePosition == "bottom") "bottom" else "top"
-            // React's selected tab is the source of truth. This also repairs
-            // native/React state drift after restore, address navigation, or
-            // a delayed initial layout pass.
+            // React is the source of truth for the selected tab. Resynchronizing
+            // this mode prevents a restored start tab from leaving only the
+            // short toolbar WebView visible over a blank native page layer.
             activeIsStart = args.isStart
             applyLayout()
         }
