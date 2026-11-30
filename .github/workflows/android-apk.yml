@@ -114,6 +114,9 @@ jobs:
           apk_path='src-tauri/gen/android/app/build/outputs/apk/ci-artifact/Veloce-Android-arm64-Testbuild.apk'
           checksum_path='src-tauri/gen/android/app/build/outputs/apk/ci-artifact/SHA256SUMS.txt'
           if gh release view "$tag" >/dev/null 2>&1; then
+            # Remove the previous filename from the test release so users do
+            # not mistake an older APK for the newly built one.
+            gh release delete-asset "$tag" "veloce-android-arm64-debug.apk" --yes || true
             gh release upload "$tag" "$apk_path" "$checksum_path" --clobber
           else
             gh release create "$tag" \
