@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   arm64-debug-apk:
@@ -86,7 +86,8 @@ jobs:
           artifact_dir='src-tauri/gen/android/app/build/outputs/apk/ci-artifact'
           mkdir -p "$artifact_dir"
           cp "$apk" "$artifact_dir/veloce-android-arm64-debug.apk"
-          sha256sum "$artifact_dir/veloce-android-arm64-debug.apk" > "$artifact_dir/SHA256SUMS.txt"
+          cp "$apk" "$artifact_dir/Veloce-Android-arm64-Testbuild.apk"
+          sha256sum "$artifact_dir/Veloce-Android-arm64-Testbuild.apk" > "$artifact_dir/SHA256SUMS.txt"
 
       - name: Upload test APK artifact
         uses: actions/upload-artifact@v4
@@ -95,3 +96,51 @@ jobs:
           path: src-tauri/gen/android/app/build/outputs/apk/ci-artifact/*
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish public Android test release
+        if: contains(github.event.head_commit.message, '[android-test-release]')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="android-test-v${version}"
+          notes_file="$(mktemp)"
+          cat > "$notes_file" <<'NOTES'
+          Öffentlicher Android-Testbuild für ARM64-Geräte.
+
+          Dies ist eine Debug-/Testversion, keine stabile Release-Version. Mindestanforderung: Android 7.0 (API 24). Wegen der Debug-Signatur lässt sich die App eventuell nicht über eine anders signierte Installation aktualisieren. Vor einer nötigen Deinstallation bitte Browserdaten sichern.
+          NOTES
+          apk_path='src-tauri/gen/android/app/build/outputs/apk/ci-artifact/Veloce-Android-arm64-Testbuild.apk'
+          checksum_path='src-tauri/gen/android/app/build/outputs/apk/ci-artifact/SHA256SUMS.txt'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Remove the previous filename from the test release so users do
+            # not mistake an older APK for the newly built one.
+            gh release delete-asset "$tag" "veloce-android-arm64-debug.apk" --yes || true
+            gh release upload "$tag" "$apk_path" "$checksum_path" --clobber
+          else
+            gh release create "$tag" \
+              "$apk_path" \
+              "$checksum_path" \
+              --title "Veloce Android Testbuild ${version}" \
+              --notes-file "$notes_file" \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi
+
+          # Keep a stable direct-download URL for the website's Android button.
+          # The versioned prerelease above remains available for history.
+          latest_tag="android-test-latest"
+          latest_title="Veloce Android · aktueller Testbuild ${version}"
+          if gh release view "$latest_tag" >/dev/null 2>&1; then
+            gh release upload "$latest_tag" "$apk_path" "$checksum_path" --clobber
+            gh release edit "$latest_tag" --title "$latest_title" --notes-file "$notes_file"
+          else
+            gh release create "$latest_tag" \
+              "$apk_path" \
+              "$checksum_path" \
+              --title "$latest_title" \
+              --notes-file "$notes_file" \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi

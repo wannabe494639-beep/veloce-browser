@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   ArrowLeft, ArrowRight, AudioLines, Bookmark, Check,
   Compass, Download, ExternalLink, Globe2, Home, LockKeyhole,
-  MoreHorizontal, Pause, Plus, RefreshCw, Search, Settings2, Share2, ShieldCheck,
+  LayoutGrid, MoreHorizontal, Pause, Plus, RefreshCw, Search, Settings2, Share2, ShieldCheck,
   Sparkles, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 
@@ -12,7 +12,7 @@ type Tab = { id: string; url: string; title: string; pinned: boolean; sleeping: 
 type Snapshot = { tabs: Tab[]; activeId: string | null };
 type QuickShortcut = { id: string; label: string; url: string };
 type BookmarkEntry = { id: string; title: string; url: string };
-type Panel = "more" | "settings" | "bookmarks" | "downloads" | null;
+type Panel = "more" | "settings" | "bookmarks" | "downloads" | "tabs" | null;
 type SettingsData = {
   searchEngine: string;
   addressBarPosition: "top" | "bottom";
@@ -78,6 +78,10 @@ const YOUTUBE_METRIC_LABELS: Record<string, string> = {
 };
 
 const START = "veloce://start";
+const SEARCH_ENGINE_LABELS: Record<string, string> = {
+  duckduckgo: "DuckDuckGo", brave: "Brave Search", google: "Google",
+  bing: "Bing", ecosia: "Ecosia", startpage: "Startpage",
+};
 const DEFAULT_SHORTCUTS: QuickShortcut[] = [
   { id: "youtube", label: "YouTube", url: "https://www.youtube.com/" },
   { id: "brave-search", label: "Brave Search", url: "https://search.brave.com/" },
@@ -197,7 +201,10 @@ export default function App() {
     height: window.innerHeight,
     chromeHeight: videoFullscreen ? 0 : (chromeRef.current?.getBoundingClientRect().height ?? 98),
     chromePosition: settings.addressBarPosition,
-  }), [settings.addressBarPosition, videoFullscreen]);
+    // Keep the native Android shell aligned with the selected React tab even
+    // when restoration or a delayed layout event races with tab activation.
+    isStart: !activeTab || activeTab.url === START,
+  }), [activeTab?.url, settings.addressBarPosition, videoFullscreen]);
 
   const syncLayout = useCallback(() => {
     const layout = geometry();
@@ -655,6 +662,9 @@ export default function App() {
             <button type="button" className="tab-close" aria-label="Tab schließen" onClick={() => void closeTab(tab.id)}><X size={13}/></button>
           </div>)}
         </div>
+        {IS_ANDROID_RUNTIME && <button type="button" className="mobile-tabs-toggle" onClick={() => void showPanel(panel === "tabs" ? null : "tabs")} aria-label={`${tabs.length} Tabs anzeigen`} aria-expanded={panel === "tabs"} title="Tab-Übersicht">
+          <LayoutGrid size={17}/><span>{tabs.length}</span>
+        </button>}
         <button type="button" className="new-tab" onClick={() => void openTab()} title="Neuer Tab · Ctrl+T" aria-label="Neuer Tab"><Plus size={16}/></button>
       </div>
       <div className="toolbar-row">
@@ -693,7 +703,7 @@ export default function App() {
         <h1>Dein Web. Ohne Umwege.</h1>
         <p className="hero-subtitle">Ein klarer Browser für Arbeit, Spiel und alles dazwischen.</p>
         <form className="start-search" onSubmit={(event) => { event.preventDefault(); void navigate(homeSearch); }}>
-          <Search size={18}/><input value={homeSearch} onChange={(event) => setHomeSearch(event.target.value)} placeholder={`Mit ${settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine[0].toUpperCase() + settings.searchEngine.slice(1)} suchen`} aria-label="Im Web suchen"/><button type="submit" aria-label="Suchen"><ArrowRight size={17}/></button>
+          <Search size={18}/><input value={homeSearch} onChange={(event) => setHomeSearch(event.target.value)} placeholder={`Mit ${SEARCH_ENGINE_LABELS[settings.searchEngine] ?? "DuckDuckGo"} suchen`} aria-label="Im Web suchen"/><button type="submit" aria-label="Suchen"><ArrowRight size={17}/></button>
         </form>
         <div className="quick-links">
           {shortcuts.map((item) => <div key={item.id} className="quick-link" draggable title="Zum Verschieben ziehen" onDragStart={(event) => { draggedShortcutId.current = item.id; event.dataTransfer.setData("text/plain", item.id); event.dataTransfer.effectAllowed = "move"; }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDrop={(event) => { event.preventDefault(); void moveShortcut(event.dataTransfer.getData("text/plain") || item.id); }}>
@@ -713,6 +723,21 @@ export default function App() {
         <div className="start-footer"><span><i/> Native WebView · Tauri + Rust</span><span>Fokus statt Ballast</span></div>
       </section>}
       {!isStart && activeTab?.sleeping && <div className="sleeping-card"><div className="sleep-glyph"><Compass size={20}/></div><strong>{pageTitle} ruht gerade</strong><span>Beim Wechsel wird die Seite erneut geladen. Nicht gespeicherte Seitenzustände können verloren sein.</span><button type="button" onClick={() => void activateTab(activeTab.id)}>Seite laden <ArrowRight size={15}/></button></div>}
+      {panel === "tabs" && <section className="floating-panel tabs-overview" aria-label="Geöffnete Tabs">
+        <div className="panel-title"><span>TABS · {tabs.length}</span><div className="tab-overview-actions"><button type="button" className="tab-overview-new" onClick={() => void openTab()} aria-label="Neuen Tab öffnen"><Plus size={16}/>Neuer Tab</button><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Tab-Übersicht schließen"><X size={15}/></button></div></div>
+        <div className="tabs-overview-list" role="tablist" aria-label="Geöffnete Seiten">
+          {tabs.map((tab) => <div key={tab.id} className={`tabs-overview-card${tab.id === activeId ? " active" : ""}`}>
+            <button type="button" className="tabs-overview-select" role="tab" aria-selected={tab.id === activeId} onClick={() => void activateTab(tab.id)}>
+              <span className="tabs-overview-mark">{tab.sleeping ? <span className="sleep-dot"/> : tab.suspended ? <Pause size={14}/> : tab.url === START ? <Sparkles size={16}/> : hostOf(tab.url).slice(0, 1).toUpperCase()}</span>
+              <span className="tabs-overview-copy"><strong>{tab.title || (tab.url === START ? "Neuer Tab" : hostOf(tab.url))}</strong><small>{tab.url === START ? "Veloce-Startseite" : hostOf(tab.url)}{tab.sleeping ? " · pausiert" : tab.suspended ? " · ruht" : ""}{tab.pinned ? " · angeheftet" : ""}</small></span>
+              {tab.id === activeId && <span className="tabs-overview-current">Aktiv</span>}
+            </button>
+            <button type="button" className="tabs-overview-close" aria-label={`${tab.title || hostOf(tab.url)} schließen`} onClick={() => void closeTab(tab.id)}><X size={17}/></button>
+          </div>)}
+          {!tabs.length && <p className="tabs-overview-empty">Keine Tabs geöffnet.</p>}
+        </div>
+        <p className="tabs-overview-hint">Tippe auf eine Seite, um zu ihr zu wechseln.</p>
+      </section>}
       {panel === "more" && <section className="floating-panel more-panel"><div className="panel-title"><span>VELOCE</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
         <button type="button" onClick={() => { const tab = activeTab; if (tab) void invoke<boolean>("toggle_pin", { id: tab.id }).then((pinned) => setTabs((current) => current.map((item) => item.id === tab.id ? { ...item, pinned } : item))).catch((reason) => report(String(reason))); }}><Bookmark size={16}/>{activeTab?.pinned ? "Tab lösen" : "Tab anheften"}</button>
         <button type="button" onClick={() => void showPanel("settings")}><Settings2 size={16}/>Einstellungen</button>
@@ -743,7 +768,7 @@ export default function App() {
           <div className="settings-content">
             {settingsSection === "general" && <>
               <h2>Allgemein</h2>
-              <label className="setting-row"><span><strong>Suchmaschine</strong><small>Für Adresszeile und Startseite.</small></span><select value={settings.searchEngine} onChange={(event) => changeSettings({searchEngine:event.target.value})}><option value="duckduckgo">DuckDuckGo</option><option value="brave">Brave Search</option><option value="google">Google</option><option value="bing">Bing</option></select></label>
+                <label className="setting-row"><span><strong>Suchmaschine</strong><small>Wird für Suchbegriffe in Adresszeile und Startseite verwendet.</small></span><select aria-label="Standardsuchmaschine auswählen" value={settings.searchEngine} onChange={(event) => changeSettings({searchEngine:event.target.value})}><option value="duckduckgo">DuckDuckGo</option><option value="brave">Brave Search</option><option value="google">Google</option><option value="bing">Bing</option><option value="ecosia">Ecosia</option><option value="startpage">Startpage</option></select></label>
               <label className="setting-row"><span><strong>Passwörter speichern und ausfüllen</strong><small>WebView2 zeigt beim Anmelden Speichern/Aktualisieren an und füllt gespeicherte Logins auf passenden Seiten aus. Gilt für das Veloce-Profil.</small></span><input type="checkbox" checked={settings.passwordAutosave} onChange={(event) => changeSettings({passwordAutosave:event.target.checked})}/></label>
               <button type="button" className="extension-check" onClick={openGooglePasswordManager}><LockKeyhole size={14}/>Google Passwortmanager im Web öffnen</button>
               <div className="restart-note">Google-Konto-Synchronisierung ist nicht in Veloce integriert. Google-Passwörter lassen sich auf passwords.google.com verwalten; WebView2 speichert und synchronisiert sie nicht automatisch mit diesem Konto.</div>

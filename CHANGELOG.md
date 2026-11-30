@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7-beta.3 — 2026-11-30
+
+- Keep the native Android browser container at the full activity size, independent of the compact toolbar WebView.
+- Synchronize the native start-page/content mode with the selected React tab during layout updates to avoid a clipped start page and black content area after restore or navigation.
+- Add a stable latest Android test APK release URL for the website download button while preserving versioned public test releases.
+
 ## 0.1.7-beta.1 — 2026-11-26
 
 - Harden Android startup so a temporarily unavailable native WebView parent or optional Android integration cannot immediately abort plugin initialization.

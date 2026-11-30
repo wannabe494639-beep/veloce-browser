@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android-main-capability",
+  "description": "Android-only permission for the native tab plugin event bridge.",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": ["android-tabs:default"]
+}

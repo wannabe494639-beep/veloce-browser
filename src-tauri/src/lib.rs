@@ -1851,6 +1851,8 @@ fn normalize_input(input: &str, engine: &str) -> Result<String, String> {
         "google" => "https://www.google.com/search?q=",
         "bing" => "https://www.bing.com/search?q=",
         "brave" => "https://search.brave.com/search?q=",
+        "ecosia" => "https://www.ecosia.org/search?q=",
+        "startpage" => "https://www.startpage.com/sp/search?query=",
         _ => "https://duckduckgo.com/?q=",
     };
     let query = url::form_urlencoded::byte_serialize(input.as_bytes()).collect::<String>();
@@ -4513,6 +4515,7 @@ fn sync_layout_blocking(
     height: f64,
     chrome_height: f64,
     chrome_position: String,
+    is_start: bool,
 ) -> Result<(), String> {
     let _native = lock_native_ops(&state)?;
     let width = width.clamp(200.0, 12000.0);
@@ -4547,6 +4550,7 @@ fn sync_layout_blocking(
             height,
             chrome_height: top,
             chrome_position: chrome_position.to_string(),
+            is_start,
         })
         .map_err(|error| format!("Android-Ansichten konnten nicht angeordnet werden: {error}"))?;
     #[cfg(not(target_os = "android"))]
@@ -4559,6 +4563,8 @@ fn sync_layout_blocking(
                 .map_err(|error| error.to_string())?;
         }
     }
+    #[cfg(not(target_os = "android"))]
+    let _ = is_start;
     Ok(())
 }
 
@@ -4570,10 +4576,19 @@ async fn sync_layout(
     height: f64,
     chrome_height: f64,
     chrome_position: String,
+    is_start: bool,
 ) -> Result<(), String> {
     let state = state.inner().clone();
     run_blocking(move || {
-        sync_layout_blocking(app, state, width, height, chrome_height, chrome_position)
+        sync_layout_blocking(
+            app,
+            state,
+            width,
+            height,
+            chrome_height,
+            chrome_position,
+            is_start,
+        )
     })
     .await
 }
@@ -5030,7 +5045,16 @@ fn save_settings_blocking(
     // Keep the WebView2 default GPU path enabled. There is intentionally no
     // --disable-gpu startup flag or UI option that turns acceleration off.
     settings.hardware_acceleration = true;
-    if !["duckduckgo", "brave", "google", "bing"].contains(&settings.search_engine.as_str()) {
+    if ![
+        "duckduckgo",
+        "brave",
+        "google",
+        "bing",
+        "ecosia",
+        "startpage",
+    ]
+    .contains(&settings.search_engine.as_str())
+    {
         return Err("Diese Suchmaschine ist nicht unterstützt.".into());
     }
     if settings.sleep_after_minutes > 60 {
@@ -5318,6 +5342,18 @@ mod tests {
         assert_eq!(
             normalize_input("rust tauri", "google").unwrap(),
             "https://www.google.com/search?q=rust+tauri"
+        );
+        assert_eq!(
+            normalize_input("datenschutz", "brave").unwrap(),
+            "https://search.brave.com/search?q=datenschutz"
+        );
+        assert_eq!(
+            normalize_input("klimaschutz", "ecosia").unwrap(),
+            "https://www.ecosia.org/search?q=klimaschutz"
+        );
+        assert_eq!(
+            normalize_input("private suche", "startpage").unwrap(),
+            "https://www.startpage.com/sp/search?query=private+suche"
         );
     }
 

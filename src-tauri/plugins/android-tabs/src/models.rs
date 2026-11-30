@@ -21,6 +21,26 @@ pub struct LayoutConfig {
     pub height: f64,
     pub chrome_height: f64,
     pub chrome_position: String,
+    pub is_start: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LayoutConfig;
+
+    #[test]
+    fn layout_serializes_react_start_state_for_android() {
+        let value = serde_json::to_value(LayoutConfig {
+            width: 393.0,
+            height: 873.0,
+            chrome_height: 96.0,
+            chrome_position: "top".into(),
+            is_start: true,
+        })
+        .unwrap();
+
+        assert_eq!(value["isStart"], true);
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

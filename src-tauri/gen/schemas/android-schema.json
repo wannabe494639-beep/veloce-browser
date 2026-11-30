@@ -177,10 +177,10 @@
       "description": "Permission identifier",
       "oneOf": [
         {
-          "description": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-ping`",
+          "description": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-registerListener`\n- `allow-removeListener`",
           "type": "string",
           "const": "android-tabs:default",
-          "markdownDescription": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-ping`"
+          "markdownDescription": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-registerListener`\n- `allow-removeListener`"
         },
         {
           "description": "Enables the activateTab command without any pre-configured scope.",
@@ -237,10 +237,22 @@
           "markdownDescription": "Enables the openDownload command without any pre-configured scope."
         },
         {
+          "description": "Enables the registerListener command without any pre-configured scope.",
+          "type": "string",
+          "const": "android-tabs:allow-registerListener",
+          "markdownDescription": "Enables the registerListener command without any pre-configured scope."
+        },
+        {
           "description": "Enables the reload command without any pre-configured scope.",
           "type": "string",
           "const": "android-tabs:allow-reload",
           "markdownDescription": "Enables the reload command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the removeListener command without any pre-configured scope.",
+          "type": "string",
+          "const": "android-tabs:allow-removeListener",
+          "markdownDescription": "Enables the removeListener command without any pre-configured scope."
         },
         {
           "description": "Enables the requestDefaultBrowser command without any pre-configured scope.",
@@ -333,10 +345,22 @@
           "markdownDescription": "Denies the openDownload command without any pre-configured scope."
         },
         {
+          "description": "Denies the registerListener command without any pre-configured scope.",
+          "type": "string",
+          "const": "android-tabs:deny-registerListener",
+          "markdownDescription": "Denies the registerListener command without any pre-configured scope."
+        },
+        {
           "description": "Denies the reload command without any pre-configured scope.",
           "type": "string",
           "const": "android-tabs:deny-reload",
           "markdownDescription": "Denies the reload command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the removeListener command without any pre-configured scope.",
+          "type": "string",
+          "const": "android-tabs:deny-removeListener",
+          "markdownDescription": "Denies the removeListener command without any pre-configured scope."
         },
         {
           "description": "Denies the requestDefaultBrowser command without any pre-configured scope.",

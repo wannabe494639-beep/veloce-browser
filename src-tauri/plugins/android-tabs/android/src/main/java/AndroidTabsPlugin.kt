@@ -100,6 +100,7 @@ class LayoutArgs {
     var height: Double = 800.0
     var chromeHeight: Double = 96.0
     var chromePosition: String = "top"
+    var isStart: Boolean = true
 }
 
 @InvokeArg
@@ -261,14 +262,35 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         val parent = webView.parent as? ViewGroup ?: return false
         val index = parent.indexOfChild(webView)
         if (index < 0) return false
-        val originalParams = webView.layoutParams
         parent.removeView(webView)
 
         val container = FrameLayout(activity).apply { setBackgroundColor(Color.rgb(16, 17, 20)) }
         val pages = FrameLayout(activity).apply { isClickable = false }
         container.addView(pages, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         container.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        parent.addView(container, index.coerceAtLeast(0), originalParams)
+        // The shell WebView is resized to just the browser chrome while a page is
+        // active. Its window.innerHeight is therefore no longer the device viewport.
+        // Keep page geometry tied to this full-size native container instead.
+        container.addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+            val measuredWidth = right - left
+            val measuredHeight = bottom - top
+            if (measuredWidth > 0 && measuredHeight > 0) {
+                viewportWidth = measuredWidth
+                viewportHeight = measuredHeight
+                applyLayout()
+            }
+        }
+        // The shell WebView is resized to the browser toolbar while a page is
+        // active. Reusing its original layout params here can make the new root
+        // container inherit that short height (or WRAP_CONTENT), clipping the
+        // start page and leaving the rest of the screen black. The native root
+        // must always own the complete Activity content area; only its children
+        // are resized by applyLayout().
+        val containerParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        parent.addView(container, index.coerceAtLeast(0), containerParams)
         root = container
         pageLayer = pages
         return true
@@ -547,6 +569,10 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             viewportHeight = (args.height * density).toInt().coerceAtLeast(200)
             chromeHeight = (args.chromeHeight * density).toInt().coerceIn(0, (viewportHeight * 0.6f).toInt())
             chromePosition = if (args.chromePosition == "bottom") "bottom" else "top"
+            // React's selected tab is the source of truth. This also repairs
+            // native/React state drift after restore, address navigation, or
+            // a delayed initial layout pass.
+            activeIsStart = args.isStart
             applyLayout()
         }
     }
@@ -622,6 +648,12 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun applyLayout() {
         val frame = root ?: return
+        // Use the Activity's actual content area. React runs inside the shell
+        // WebView, whose height intentionally collapses to the toolbar on pages;
+        // using that WebView's innerHeight here would shrink YouTube to a sliver.
+        if (frame.width > 0) viewportWidth = frame.width
+        if (frame.height > 0) viewportHeight = frame.height
+        chromeHeight = chromeHeight.coerceIn(0, (viewportHeight * 0.6f).toInt())
         val pageTop = if (activeIsStart || chromePosition == "bottom") 0 else chromeHeight
         for ((id, view) in tabs) {
             // Keep the playing page resumed while its fullscreen custom view is
