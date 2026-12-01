@@ -299,8 +299,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .omnibox-shortcut { display: none; }
   .submit-navigation { flex-basis: 30px; width: 30px; height: 30px; }
   .toolbar-actions { height: 36px; gap: 0; }
-  .toolbar-actions > :nth-child(2), .toolbar-actions > :nth-child(3), .toolbar-actions > :nth-child(4), .toolbar-actions > :nth-child(5), .toolbar-actions > :nth-child(6) { display: none; }
-  .toolbar-actions > :first-child, .toolbar-actions > :last-child { width: 34px; height: 36px; }
+  .toolbar-actions > :not(.site-mode-toggle):not(.download-toggle):not(:last-child) { display: none; }
+  .toolbar-actions > .site-mode-toggle, .toolbar-actions > .download-toggle, .toolbar-actions > :last-child { width: 34px; height: 36px; }
   .page-surface { overflow: auto; overscroll-behavior: contain; }
   .start-page { position: relative; inset: auto; min-height: 100%; height: auto; justify-content: flex-start; padding: clamp(36px, 8vh, 76px) 18px calc(24px + env(safe-area-inset-bottom, 0px)); }
   .hero-mark { margin-bottom: 12px; }

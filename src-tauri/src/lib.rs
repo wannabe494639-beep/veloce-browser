@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::PathBuf,
     sync::{
@@ -264,6 +264,8 @@ struct BrowserTab {
     suspended: bool,
     #[serde(default = "default_zoom")]
     zoom: f64,
+    #[serde(default)]
+    desktop_site: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -334,6 +336,9 @@ struct BrowserSettings {
     resume_video_playback: bool,
     theme: String,
     accent_color: String,
+    desktop_site_mode: String,
+    #[serde(default)]
+    desktop_site_overrides: HashMap<String, bool>,
     #[serde(default = "default_youtube_video_fill")]
     youtube_video_fill: bool,
     #[serde(
@@ -368,10 +373,28 @@ impl Default for BrowserSettings {
             resume_video_playback: true,
             theme: "dark".into(),
             accent_color: "violet".into(),
+            desktop_site_mode: "mobile".into(),
+            desktop_site_overrides: HashMap::new(),
             youtube_video_fill: true,
             youtube_hide_interruptions: true,
         }
     }
+}
+
+fn desktop_site_for_url(url: &str, settings: &BrowserSettings) -> bool {
+    let Some(host) = Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_lowercase))
+    else {
+        return settings.desktop_site_mode == "desktop";
+    };
+    settings
+        .desktop_site_overrides
+        .iter()
+        .filter(|(domain, _)| host == **domain || host.ends_with(&format!(".{domain}")))
+        .max_by_key(|(domain, _)| domain.len())
+        .map(|(_, enabled)| *enabled)
+        .unwrap_or(settings.desktop_site_mode == "desktop")
 }
 
 #[derive(Clone, Serialize)]
@@ -1626,6 +1649,7 @@ fn report_android_page_state(
     url: String,
     title: String,
     loading: bool,
+    desktop_site: Option<bool>,
     error: Option<String>,
 ) -> Result<(), String> {
     let safe_url = if url.starts_with("http://") || url.starts_with("https://") {
@@ -1645,6 +1669,9 @@ fn report_android_page_state(
     }
     if !title.trim().is_empty() {
         tab.title = title.chars().take(180).collect();
+    }
+    if let Some(desktop_site) = desktop_site {
+        tab.desktop_site = desktop_site;
     }
     tab.sleeping = false;
     tab.suspended = false;
@@ -1827,6 +1854,7 @@ fn new_tab(url: String) -> BrowserTab {
         sleeping: false,
         suspended: false,
         zoom: 1.0,
+        desktop_site: false,
     }
 }
 
@@ -3656,6 +3684,9 @@ fn create_webview(app: &AppHandle<Wry>, state: &AppState, tab: &BrowserTab) -> R
                 chrome_position: settings.address_bar_position.clone(),
                 zoom: clamp_zoom(tab.zoom),
                 tracking_protection: settings.tracking_protection,
+                desktop_site: desktop_site_for_url(&tab.url, &settings),
+                default_desktop_site: settings.desktop_site_mode == "desktop",
+                desktop_site_overrides: settings.desktop_site_overrides.clone(),
                 init_script: youtube_settings_script(
                     settings.youtube_video_fill,
                     settings.youtube_hide_interruptions,
@@ -4031,6 +4062,7 @@ fn restore_session(app: AppHandle<Wry>, state: State<'_, AppState>) -> SavedSess
     });
     saved.tabs.truncate(30);
     for tab in &mut saved.tabs {
+        tab.desktop_site = desktop_site_for_url(&tab.url, &saved_settings);
         if Url::parse(&tab.url).is_ok_and(|url| is_youtube_video_url(&url)) {
             tab.url = "https://www.youtube.com/".into();
             tab.title = "YouTube".into();
@@ -4087,13 +4119,13 @@ fn open_tab_blocking(
         .lock()
         .map_err(|_| "Browserleistenhöhe nicht verfügbar.".to_string())? =
         chrome_height.clamp(0.0, 500.0);
-    let engine = state
+    let settings = state
         .settings
         .lock()
         .map_err(|_| "Einstellungen nicht verfügbar.".to_string())?
-        .search_engine
         .clone();
-    let tab = new_tab(normalize_input(&input, &engine)?);
+    let mut tab = new_tab(normalize_input(&input, &settings.search_engine)?);
+    tab.desktop_site = desktop_site_for_url(&tab.url, &settings);
     state
         .tabs
         .lock()
@@ -4233,13 +4265,12 @@ fn navigate_tab_blocking(
     input: String,
 ) -> Result<String, String> {
     let _native = lock_native_ops(&state)?;
-    let engine = state
+    let settings = state
         .settings
         .lock()
         .map_err(|_| "Einstellungen nicht verfügbar.".to_string())?
-        .search_engine
         .clone();
-    let url = normalize_input(&input, &engine)?;
+    let url = normalize_input(&input, &settings.search_engine)?;
     #[cfg(target_os = "android")]
     {
         let mut tab = get_tab(&state, &id)?;
@@ -4254,10 +4285,12 @@ fn navigate_tab_blocking(
             tab.title = "Neuer Tab".into();
             tab.sleeping = false;
             tab.suspended = false;
+            tab.desktop_site = false;
         } else {
             tab.url = url.clone();
             tab.sleeping = false;
             tab.suspended = false;
+            tab.desktop_site = desktop_site_for_url(&url, &settings);
         }
         if let Ok(mut tabs) = state.tabs.lock() {
             if let Some(current) = tabs.iter_mut().find(|current| current.id == id) {
@@ -4292,6 +4325,7 @@ fn navigate_tab_blocking(
             tab.title = "Neuer Tab".into();
             tab.sleeping = false;
             tab.suspended = false;
+            tab.desktop_site = false;
             if let Ok(mut tabs) = state.tabs.lock() {
                 if let Some(current) = tabs.iter_mut().find(|current| current.id == id) {
                     *current = tab;
@@ -4301,6 +4335,7 @@ fn navigate_tab_blocking(
             tab.url = url.clone();
             tab.sleeping = false;
             tab.suspended = false;
+            tab.desktop_site = desktop_site_for_url(&url, &settings);
             if let Ok(mut tabs) = state.tabs.lock() {
                 if let Some(current) = tabs.iter_mut().find(|current| current.id == id) {
                     *current = tab.clone();
@@ -5080,6 +5115,29 @@ fn save_settings_blocking(
     if !["violet", "cyan", "orange", "green"].contains(&settings.accent_color.as_str()) {
         return Err("Diese Akzentfarbe ist nicht unterstützt.".into());
     }
+    if !["mobile", "desktop"].contains(&settings.desktop_site_mode.as_str()) {
+        return Err("Die Website-Ansicht muss „Automatisch / mobil“ oder „Desktop“ sein.".into());
+    }
+    let mut normalized_overrides = HashMap::new();
+    for (host, enabled) in settings.desktop_site_overrides.drain() {
+        let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        let valid_host = !host.is_empty()
+            && host.len() <= 253
+            && !host.contains('/')
+            && !host.contains('@')
+            && Url::parse(&format!("https://{host}"))
+                .ok()
+                .and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase))
+                .is_some_and(|parsed_host| parsed_host == host);
+        if !valid_host {
+            return Err(format!("Ungültige Website für eine Ansichtsregel: {host}"));
+        }
+        normalized_overrides.insert(host, enabled);
+    }
+    if normalized_overrides.len() > 200 {
+        return Err("Es können höchstens 200 Website-Ansichtsregeln gespeichert werden.".into());
+    }
+    settings.desktop_site_overrides = normalized_overrides;
     let previous_settings = state
         .settings
         .lock()
@@ -5095,6 +5153,10 @@ fn save_settings_blocking(
     let resume_video_playback_changed =
         previous_settings.resume_video_playback != settings.resume_video_playback;
     #[cfg(target_os = "android")]
+    let desktop_site_rules_changed = previous_settings.desktop_site_mode
+        != settings.desktop_site_mode
+        || previous_settings.desktop_site_overrides != settings.desktop_site_overrides;
+    #[cfg(target_os = "android")]
     let tracking_protection_changed =
         previous_settings.tracking_protection != settings.tracking_protection;
     write_json(&app_dir(&app)?.join("settings.json"), &settings)?;
@@ -5102,6 +5164,24 @@ fn save_settings_blocking(
         .settings
         .lock()
         .map_err(|_| "Einstellungen sind nicht verfügbar.".to_string())? = settings.clone();
+    #[cfg(target_os = "android")]
+    if desktop_site_rules_changed {
+        app.android_tabs()
+            .set_desktop_site_rules(
+                settings.desktop_site_mode == "desktop",
+                settings.desktop_site_overrides.clone(),
+            )
+            .map_err(|error| {
+                format!("Website-Ansichtsregeln konnten nicht angewendet werden: {error}")
+            })?;
+        if let Ok(mut live_tabs) = state.tabs.lock() {
+            for tab in live_tabs.iter_mut() {
+                tab.desktop_site = desktop_site_for_url(&tab.url, &settings);
+            }
+        }
+        emit_tabs(&app, &state);
+        persist_session(&app, &state);
+    }
     let tabs = state
         .tabs
         .lock()
@@ -5230,6 +5310,59 @@ async fn save_settings(
     .await
 }
 
+#[tauri::command]
+fn set_tab_desktop_site(
+    app: AppHandle<Wry>,
+    state: State<'_, AppState>,
+    id: String,
+    enabled: Option<bool>,
+) -> Result<BrowserTab, String> {
+    #[cfg(target_os = "android")]
+    {
+        let state = state.inner().clone();
+        let _native = lock_native_ops(&state)?;
+        let tab = get_tab(&state, &id)?;
+        let host = Url::parse(&tab.url)
+            .ok()
+            .and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase))
+            .ok_or("Für die Startseite gibt es keinen Website-Ansichtsmodus.")?;
+        let mut settings = state
+            .settings
+            .lock()
+            .map_err(|_| "Einstellungen sind nicht verfügbar.".to_string())?
+            .clone();
+        if let Some(enabled) = enabled {
+            settings.desktop_site_overrides.insert(host, enabled);
+        } else {
+            settings.desktop_site_overrides.remove(&host);
+        }
+        write_json(&app_dir(&app)?.join("settings.json"), &settings)?;
+        *state
+            .settings
+            .lock()
+            .map_err(|_| "Einstellungen sind nicht verfügbar.".to_string())? = settings.clone();
+        app.android_tabs()
+            .set_desktop_site_rules(
+                settings.desktop_site_mode == "desktop",
+                settings.desktop_site_overrides.clone(),
+            )
+            .map_err(|error| format!("Website-Ansicht konnte nicht geändert werden: {error}"))?;
+        if let Ok(mut tabs) = state.tabs.lock() {
+            for tab in tabs.iter_mut() {
+                tab.desktop_site = desktop_site_for_url(&tab.url, &settings);
+            }
+        }
+        emit_tabs(&app, &state);
+        persist_session(&app, &state);
+        return get_tab(&state, &id);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, state, id, enabled);
+        Err("Der Website-Ansichtsmodus ist nur in der Android-WebView verfügbar.".into())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "android")]
@@ -5301,6 +5434,7 @@ pub fn run() {
             get_memory_snapshot,
             get_settings,
             save_settings,
+            set_tab_desktop_site,
             set_panel_overlay,
             register_default_browser,
             consume_android_external_url,
@@ -5365,6 +5499,28 @@ mod tests {
     }
 
     #[test]
+    fn websites_default_to_mobile_and_support_persistent_site_overrides() {
+        let mut settings = BrowserSettings::default();
+        assert!(!desktop_site_for_url("https://duckduckgo.com/", &settings));
+        settings
+            .desktop_site_overrides
+            .insert("duckduckgo.com".into(), true);
+        assert!(desktop_site_for_url("https://duckduckgo.com/", &settings));
+        assert!(desktop_site_for_url(
+            "https://html.duckduckgo.com/",
+            &settings
+        ));
+        assert!(!desktop_site_for_url("https://youtube.com/", &settings));
+
+        settings.desktop_site_mode = "desktop".into();
+        settings
+            .desktop_site_overrides
+            .insert("youtube.com".into(), false);
+        assert!(desktop_site_for_url("https://example.com/", &settings));
+        assert!(!desktop_site_for_url("https://www.youtube.com/", &settings));
+    }
+
+    #[test]
     fn zoom_is_clamped_and_invalid_values_reset_to_default() {
         assert_eq!(clamp_zoom(0.2), 0.5);
         assert_eq!(clamp_zoom(3.8), 3.0);
@@ -5404,6 +5560,8 @@ mod tests {
         assert!(settings.hardware_acceleration);
         assert!(settings.restore_session);
         assert!(settings.youtube_video_fill);
+        assert_eq!(settings.desktop_site_mode, "mobile");
+        assert!(settings.desktop_site_overrides.is_empty());
     }
 
     #[test]

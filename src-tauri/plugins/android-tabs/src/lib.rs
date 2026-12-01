@@ -9,7 +9,7 @@ mod mobile;
 mod models;
 
 pub use error::{Error, Result};
-pub use models::{AndroidTabConfig, HasTabReply, LayoutConfig, PluginReply};
+pub use models::{AndroidTabConfig, DesktopSiteRules, HasTabReply, LayoutConfig, PluginReply};
 
 pub trait AndroidTabsExt<R: Runtime> {
     fn android_tabs(&self) -> &AndroidTabs<R>;
@@ -97,6 +97,21 @@ impl<R: Runtime> AndroidTabs<R> {
         self.0.call::<PluginReply>(
             "setTrackingProtection",
             models::TrackingProtection { enabled },
+        )?;
+        Ok(())
+    }
+
+    pub fn set_desktop_site_rules(
+        &self,
+        default_desktop_site: bool,
+        overrides: std::collections::HashMap<String, bool>,
+    ) -> Result<()> {
+        self.0.call::<PluginReply>(
+            "setDesktopSiteRules",
+            models::DesktopSiteRules {
+                default_desktop_site,
+                overrides,
+            },
         )?;
         Ok(())
     }

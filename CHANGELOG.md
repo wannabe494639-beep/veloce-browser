@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7-beta.4 — Android mobile layout and update safety
+
+- Android WebView now defaults to the mobile viewport and mobile User-Agent; desktop-site mode can be selected globally or per website.
+- Added a browser-toolbar toggle for the current website and a setting to reset it to the global preference.
+- Android CI assigns versionCode 1008, audits package ID/API/ABI/signature, and isolates unsigned test APKs under `com.veloce.browser.debug`.
+- A production update is published only when a protected signing keystore and its expected certificate fingerprint are configured in GitHub Actions secrets.
+
 ## 0.1.7-beta.3 — 2026-11-30
 
 - Keep the native Android browser container at the full activity size, independent of the compact toolbar WebView.

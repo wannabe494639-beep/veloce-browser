@@ -4,11 +4,11 @@ import { listen } from "@tauri-apps/api/event";
 import {
   ArrowLeft, ArrowRight, AudioLines, Bookmark, Check,
   Compass, Download, ExternalLink, Globe2, Home, LockKeyhole,
-  LayoutGrid, MoreHorizontal, Pause, Plus, RefreshCw, Search, Settings2, Share2, ShieldCheck,
+  LayoutGrid, Monitor, MoreHorizontal, Pause, Plus, RefreshCw, Search, Settings2, Share2, ShieldCheck, Smartphone,
   Sparkles, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 
-type Tab = { id: string; url: string; title: string; pinned: boolean; sleeping: boolean; suspended?: boolean; zoom: number };
+type Tab = { id: string; url: string; title: string; pinned: boolean; sleeping: boolean; suspended?: boolean; zoom: number; desktopSite?: boolean };
 type Snapshot = { tabs: Tab[]; activeId: string | null };
 type QuickShortcut = { id: string; label: string; url: string };
 type BookmarkEntry = { id: string; title: string; url: string };
@@ -28,6 +28,8 @@ type SettingsData = {
   resumeVideoPlayback: boolean;
   theme: "graphite" | "oled";
   accentColor: "violet" | "cyan" | "orange" | "green";
+  desktopSiteMode: "mobile" | "desktop";
+  desktopSiteOverrides: Record<string, boolean>;
   youtubeVideoFill: boolean;
   youtubeHideInterruptions: boolean;
 };
@@ -58,7 +60,7 @@ type YoutubeMetric = {
   resourceHost?: string; resourceType?: string; resourceDurationMs?: number;
   responseStatus?: number | null; transferBytes?: number; stallMs?: number;
 };
-type AndroidPageState = { id: string; url: string; title: string; loading: boolean; error?: string };
+type AndroidPageState = { id: string; url: string; title: string; loading: boolean; desktopSite?: boolean; error?: string };
 type AndroidDownloadEvent = { id: string; fileName: string; path: string; startedAtMs: number; status: DownloadEntry["status"] };
 
 const IS_ANDROID_RUNTIME = /Android/i.test(navigator.userAgent);
@@ -95,6 +97,7 @@ const DEFAULT_SETTINGS: SettingsData = {
   hardwareAcceleration: true, restoreSession: true, passwordAutosave: true,
   resumeVideoPlayback: true,
   theme: "graphite", accentColor: "violet", youtubeVideoFill: true,
+  desktopSiteMode: "mobile", desktopSiteOverrides: {},
   youtubeHideInterruptions: true,
 };
 
@@ -286,6 +289,15 @@ export default function App() {
     const profileOnly = Object.keys(patch).length === 1 && "performanceProfile" in patch;
     void updateSettings({ ...settings, ...patch, ...(!profileOnly ? { performanceProfile: "custom" as const } : {}) });
   }, [settings, updateSettings]);
+
+  const setCurrentSiteMode = useCallback(async (enabled: boolean | null) => {
+    if (!IS_ANDROID_RUNTIME || !activeTab || activeTab.url === START) return;
+    try {
+      const updated = await invoke<Tab>("set_tab_desktop_site", { id: activeTab.id, enabled });
+      setTabs((current) => current.map((tab) => tab.id === updated.id ? updated : tab));
+      showToast(enabled === null ? "Globale Website-Ansicht wieder aktiv" : enabled ? "Desktopansicht für diese Website aktiviert" : "Mobile Ansicht für diese Website aktiviert");
+    } catch (reason) { report(`Website-Ansicht konnte nicht geändert werden: ${String(reason)}`); }
+  }, [activeTab, report, showToast]);
 
   const chooseProfile = useCallback((profile: Exclude<SettingsData["performanceProfile"], "custom">) => {
     void updateSettings({ ...settings, ...PROFILE_SETTINGS[profile], performanceProfile: profile });
@@ -681,6 +693,7 @@ export default function App() {
           <button type="submit" className="submit-navigation" aria-label="Öffnen" title="Öffnen"><ArrowRight size={16}/></button>
         </form>
         <div className="toolbar-actions">
+          {IS_ANDROID_RUNTIME && activeTab && !isStart && <button type="button" className={"tool-button site-mode-toggle" + (activeTab.desktopSite ? " selected" : "")} aria-pressed={Boolean(activeTab.desktopSite)} aria-label={activeTab.desktopSite ? "Zur mobilen Ansicht wechseln" : "Desktopansicht für diese Website aktivieren"} title={activeTab.desktopSite ? "Zur mobilen Ansicht wechseln" : "Desktopansicht für diese Website aktivieren"} onClick={() => void setCurrentSiteMode(!activeTab.desktopSite)}>{activeTab.desktopSite ? <Smartphone size={15}/> : <Monitor size={15}/>}</button>}
           <button type="button" className={"tool-button download-toggle" + (panel === "downloads" ? " selected" : "")} aria-label="Downloads anzeigen" title="Downloads" onClick={() => void showPanel(panel === "downloads" ? null : "downloads")}>
             <Download size={15}/>{downloads.some((item) => item.status === "downloading") && <i className="download-active-dot" aria-label="Download läuft"/>}
           </button>
@@ -769,6 +782,11 @@ export default function App() {
             {settingsSection === "general" && <>
               <h2>Allgemein</h2>
                 <label className="setting-row"><span><strong>Suchmaschine</strong><small>Wird für Suchbegriffe in Adresszeile und Startseite verwendet.</small></span><select aria-label="Standardsuchmaschine auswählen" value={settings.searchEngine} onChange={(event) => changeSettings({searchEngine:event.target.value})}><option value="duckduckgo">DuckDuckGo</option><option value="brave">Brave Search</option><option value="google">Google</option><option value="bing">Bing</option><option value="ecosia">Ecosia</option><option value="startpage">Startpage</option></select></label>
+              {IS_ANDROID_RUNTIME && <>
+                <label className="setting-row"><span><strong>Website-Ansicht als Standard</strong><small>Automatisch / mobil nutzt die Mobilansicht der Website und die Gerätebreite. Desktop fordert die Desktopversion der Website an. Das ändert nicht die Größe von Veloces Browseroberfläche.</small></span><select aria-label="Standardansicht für Websites" value={settings.desktopSiteMode} onChange={(event) => changeSettings({desktopSiteMode:event.target.value as SettingsData["desktopSiteMode"]})}><option value="mobile">Automatisch / mobil</option><option value="desktop">Desktop</option></select></label>
+                <button type="button" className="extension-check" disabled={!activeTab || isStart} onClick={() => void setCurrentSiteMode(null)}><Globe2 size={14}/>Globale Ansicht für diese Website verwenden</button>
+                <p className="settings-explainer">Der Monitor- oder Smartphone-Schalter in der Browserleiste setzt eine dauerhafte Ausnahme für die aktuelle Website. Die Änderung lädt diese Seite neu, damit sie den passenden User-Agent und Viewport erhält.</p>
+              </>}
               <label className="setting-row"><span><strong>Passwörter speichern und ausfüllen</strong><small>WebView2 zeigt beim Anmelden Speichern/Aktualisieren an und füllt gespeicherte Logins auf passenden Seiten aus. Gilt für das Veloce-Profil.</small></span><input type="checkbox" checked={settings.passwordAutosave} onChange={(event) => changeSettings({passwordAutosave:event.target.checked})}/></label>
               <button type="button" className="extension-check" onClick={openGooglePasswordManager}><LockKeyhole size={14}/>Google Passwortmanager im Web öffnen</button>
               <div className="restart-note">Google-Konto-Synchronisierung ist nicht in Veloce integriert. Google-Passwörter lassen sich auf passwords.google.com verwalten; WebView2 speichert und synchronisiert sie nicht automatisch mit diesem Konto.</div>

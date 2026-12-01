@@ -14,11 +14,28 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val androidKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val androidKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val androidKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val androidKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = !androidKeystorePath.isNullOrBlank()
+    && !androidKeystorePassword.isNullOrBlank()
+    && !androidKeyAlias.isNullOrBlank()
+    && !androidKeyPassword.isNullOrBlank()
+
 android {
     // Tauri Android 2.12 requires Android API 36 at compile time. The runtime
     // target remains API 35 to avoid opting into Android 16 behavior changes.
     compileSdk = 36
     namespace = "com.veloce.browser"
+    if (hasReleaseSigning) {
+        signingConfigs.create("release") {
+            storeFile = file(androidKeystorePath!!)
+            storePassword = androidKeystorePassword
+            keyAlias = androidKeyAlias
+            keyPassword = androidKeyPassword
+        }
+    }
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.veloce.browser"
@@ -38,6 +55,7 @@ android {
             isMinifyEnabled = false
         }
         getByName("release") {
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             optimization {
                enable = true
             }

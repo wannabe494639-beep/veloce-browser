@@ -58,6 +58,9 @@ class CreateTabArgs {
     var chromePosition: String = "top"
     var zoom: Double = 1.0
     var trackingProtection: Boolean = true
+    var desktopSite: Boolean = false
+    var defaultDesktopSite: Boolean = false
+    var desktopSiteOverrides: HashMap<String, Boolean> = hashMapOf()
     var initScript: String = ""
 }
 
@@ -118,6 +121,12 @@ class SharePageArgs {
 @InvokeArg
 class TrackingProtectionArgs { var enabled: Boolean = true }
 
+@InvokeArg
+class DesktopSiteRulesArgs {
+    var defaultDesktopSite: Boolean = false
+    var overrides: HashMap<String, Boolean> = hashMapOf()
+}
+
 @TauriPlugin
 class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     private companion object {
@@ -129,6 +138,9 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     private val tabs = LinkedHashMap<String, WebView>()
     private val trackingProtection = ConcurrentHashMap<String, Boolean>()
     private val tabZoom = ConcurrentHashMap<String, Float>()
+    private val desktopSiteByTab = ConcurrentHashMap<String, Boolean>()
+    private val desktopSiteOverrides = ConcurrentHashMap<String, Boolean>()
+    private var defaultDesktopSite = false
     private val downloadRecords = ConcurrentHashMap<Long, DownloadRecord>()
     private val nextViewId = AtomicLong(1)
     private var shell: WebView? = null
@@ -342,6 +354,9 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             viewportHeight = (args.height * density).toInt().coerceAtLeast(200)
             chromeHeight = (args.chromeHeight * density).toInt().coerceIn(0, (viewportHeight * 0.6f).toInt())
             chromePosition = if (args.chromePosition == "bottom") "bottom" else "top"
+            defaultDesktopSite = args.defaultDesktopSite
+            desktopSiteOverrides.clear()
+            desktopSiteOverrides.putAll(args.desktopSiteOverrides.mapKeys { it.key.lowercase() })
             val id = nextViewId.getAndIncrement().toInt()
             val view = WebView(activity)
             view.id = id
@@ -359,8 +374,14 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
                 allowContentAccess = true
                 mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                // Respect the site's mobile viewport metadata and the actual
+                // available WebView width. Overview scaling is reserved for
+                // the explicit desktop-site mode below.
+                useWideViewPort = true
+                loadWithOverviewMode = args.desktopSite
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
             }
+            applyDesktopSiteMode(view, args.desktopSite)
             view.setBackgroundColor(Color.WHITE)
             if (args.initScript.isNotBlank() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(view, args.initScript, setOf("*"))
@@ -369,6 +390,7 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             CookieManager.getInstance().setAcceptCookie(true)
             trackingProtection[args.id] = args.trackingProtection
             tabZoom[args.id] = args.zoom.toFloat().coerceIn(0.5f, 3.0f)
+            desktopSiteByTab[args.id] = args.desktopSite
             val tabId = args.id
             view.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -379,6 +401,18 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
                         if (trackingProtection[tabId] == true && isTrackingHost(host)) {
                             trigger("navigation-blocked", JSObject().apply { put("id", tabId); put("host", host) })
                             return true
+                        }
+                        if (request.isForMainFrame && (scheme == "http" || scheme == "https")) {
+                            val desiredDesktop = desktopSiteForHost(host)
+                            if (desktopSiteByTab[tabId] != desiredDesktop) {
+                                applyDesktopSiteMode(view, desiredDesktop)
+                                desktopSiteByTab[tabId] = desiredDesktop
+                                // The first request may already have selected
+                                // the old UA. Restart once with the new mode;
+                                // the next callback sees the matching mode.
+                                view.post { if (tabs[tabId] === view) view.loadUrl(uri.toString()) }
+                                return true
+                            }
                         }
                         return false
                     }
@@ -483,6 +517,7 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             val view = tabs.remove(args.id)
             trackingProtection.remove(args.id)
             tabZoom.remove(args.id)
+            desktopSiteByTab.remove(args.id)
             if (view != null) {
                 pageLayer?.removeView(view)
                 view.stopLoading()
@@ -501,6 +536,9 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             val url = Uri.parse(args.url)
             require(url.scheme == "http" || url.scheme == "https") { "Nur HTTP- und HTTPS-Adressen werden geöffnet." }
             val view = tabs[args.id] ?: throw IllegalStateException("Dieser Android-Tab ist nicht geladen.")
+            val desiredDesktop = desktopSiteForHost(url.host?.lowercase().orEmpty())
+            applyDesktopSiteMode(view, desiredDesktop)
+            desktopSiteByTab[args.id] = desiredDesktop
             view.loadUrl(args.url)
         }
     }
@@ -556,6 +594,25 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     fun setTrackingProtection(invoke: Invoke) {
         val args = invoke.parseArgs(TrackingProtectionArgs::class.java)
         result(invoke) { for (id in tabs.keys) trackingProtection[id] = args.enabled }
+    }
+
+    @Command
+    fun setDesktopSiteRules(invoke: Invoke) {
+        val args = invoke.parseArgs(DesktopSiteRulesArgs::class.java)
+        result(invoke) {
+            defaultDesktopSite = args.defaultDesktopSite
+            desktopSiteOverrides.clear()
+            desktopSiteOverrides.putAll(args.overrides.mapKeys { it.key.lowercase() })
+            for ((id, view) in tabs) {
+                val host = Uri.parse(view.url ?: "").host?.lowercase().orEmpty()
+                val desiredDesktop = desktopSiteForHost(host)
+                if (desktopSiteByTab[id] != desiredDesktop) {
+                    applyDesktopSiteMode(view, desiredDesktop)
+                    desktopSiteByTab[id] = desiredDesktop
+                    view.reload()
+                }
+            }
+        }
     }
 
     @Command
@@ -634,6 +691,7 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         val payload = JSObject().apply {
             put("id", id); put("url", view.url ?: ""); put("title", view.title ?: "")
             put("loading", loading); put("canGoBack", view.canGoBack()); put("canGoForward", view.canGoForward())
+            put("desktopSite", desktopSiteByTab[id] == true)
         }
         trigger("page-state", payload)
     }
@@ -768,10 +826,35 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         tabs.clear()
         trackingProtection.clear()
         tabZoom.clear()
+        desktopSiteByTab.clear()
+        desktopSiteOverrides.clear()
     }
 
     private fun isTrackingHost(host: String): Boolean {
         val domains = listOf("adservice.google.com", "doubleclick.net", "google-analytics.com", "googlesyndication.com", "googletagmanager.com", "scorecardresearch.com", "taboola.com", "outbrain.com")
         return domains.any { host == it || host.endsWith(".$it") }
+    }
+
+    private fun desktopSiteForHost(host: String): Boolean {
+        if (host.isBlank()) return defaultDesktopSite
+        val matchingRule = desktopSiteOverrides.entries
+            .filter { (domain, _) -> host == domain || host.endsWith(".$domain") }
+            .maxByOrNull { (domain, _) -> domain.length }
+        return matchingRule?.value ?: defaultDesktopSite
+    }
+
+    private fun applyDesktopSiteMode(view: WebView, enabled: Boolean) {
+        val mobileAgent = android.webkit.WebSettings.getDefaultUserAgent(activity)
+        val chromeVersion = Regex("Chrome/([0-9.]+)").find(mobileAgent)?.groupValues?.getOrNull(1) ?: "120.0.0.0"
+        view.settings.apply {
+            useWideViewPort = true
+            if (enabled) {
+                userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Safari/537.36"
+                loadWithOverviewMode = true
+            } else {
+                userAgentString = mobileAgent
+                loadWithOverviewMode = false
+            }
+        }
     }
 }

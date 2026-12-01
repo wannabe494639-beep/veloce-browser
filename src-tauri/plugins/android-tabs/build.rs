@@ -9,6 +9,7 @@ const COMMANDS: &[&str] = &[
     "evalScript",
     "hasTab",
     "setTrackingProtection",
+    "setDesktopSiteRules",
     "setLayout",
     "setOverlay",
     "openDownload",

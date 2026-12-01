@@ -25,8 +25,8 @@ permissions:
   contents: write
 
 jobs:
-  arm64-debug-apk:
-    name: Build Android ARM64 beta APK
+  android-apk:
+    name: Build Android ARM64 APK
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -47,7 +47,6 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          # Do not request the removed legacy "tools" SDK package.
           packages: platform-tools
 
       - name: Install Android API and NDK
@@ -64,15 +63,50 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build ARM64 debug APK
-        run: npm run tauri -- android build --target aarch64 --apk --debug --ci
-
-      - name: Verify ARM64 APK and calculate checksum
+      - name: Prepare protected Android release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
         shell: bash
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" && -n "$EXPECTED_CERT_SHA256" ]]; then
+            keystore="$RUNNER_TEMP/veloce-release.keystore"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            {
+              echo "ANDROID_KEYSTORE_PATH=$keystore"
+              echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+              echo "VELOCE_BUILD_CHANNEL=release"
+              echo "VELOCE_EXPECTED_APPLICATION_ID=com.veloce.browser"
+            } >> "$GITHUB_ENV"
+          else
+            {
+              echo "VELOCE_BUILD_CHANNEL=debug"
+              echo "VELOCE_EXPECTED_APPLICATION_ID=com.veloce.browser.debug"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Android ARM64 APK
+        shell: bash
+        run: |
+          if [[ "$VELOCE_BUILD_CHANNEL" == "release" ]]; then
+            npm run tauri -- android build --target aarch64 --apk --ci
+          else
+            npm run tauri -- android build --target aarch64 --apk --debug --ci
+          fi
+
+      - name: Verify APK identity, version, architecture and signature
+        shell: bash
+        env:
+          ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
         run: |
           mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
           if [[ ${#apks[@]} -ne 1 ]]; then
-            printf 'Expected one debug APK; found %s\n' "${#apks[@]}" >&2
+            printf 'Expected one APK; found %s\n' "${#apks[@]}" >&2
             printf '%s\n' "${apks[@]}" >&2
             exit 1
           fi
@@ -80,24 +114,41 @@ jobs:
           apk="${apks[0]}"
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           badging="$($aapt dump badging "$apk")"
-          grep -Fq "package: name='com.veloce.browser'" <<<"$badging"
+          grep -Fq "package: name='$VELOCE_EXPECTED_APPLICATION_ID'" <<<"$badging"
+          grep -Fq "versionCode='1008'" <<<"$badging"
+          grep -Fq "sdkVersion:'24'" <<<"$badging"
           grep -Fq 'arm64-v8a' <<<"$badging"
+          printf '%s\n' "$badging" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:)"
+
+          signature_report="$RUNNER_TEMP/veloce-apk-signature.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | tee "$signature_report"
+          certificate_sha256="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$signature_report" | head -n 1 | tr '[:lower:]' '[:upper:]')"
+          if [[ -z "$certificate_sha256" ]]; then
+            echo "APK certificate fingerprint could not be read." >&2
+            exit 1
+          fi
+          if [[ -n "$ANDROID_SIGNING_CERT_SHA256" && "$certificate_sha256" != "${ANDROID_SIGNING_CERT_SHA256^^}" ]]; then
+            echo "APK signing certificate differs from ANDROID_SIGNING_CERT_SHA256; refusing to publish an incompatible update." >&2
+            exit 1
+          fi
+          echo "Certificate SHA-256: $certificate_sha256"
 
           artifact_dir='src-tauri/gen/android/app/build/outputs/apk/ci-artifact'
           mkdir -p "$artifact_dir"
-          cp "$apk" "$artifact_dir/veloce-android-arm64-debug.apk"
+          cp "$apk" "$artifact_dir/veloce-android-arm64.apk"
+          cp "$apk" "$artifact_dir/Veloce-Android-arm64.apk"
           cp "$apk" "$artifact_dir/Veloce-Android-arm64-Testbuild.apk"
-          sha256sum "$artifact_dir/Veloce-Android-arm64-Testbuild.apk" > "$artifact_dir/SHA256SUMS.txt"
+          sha256sum "$artifact_dir/Veloce-Android-arm64.apk" "$artifact_dir/Veloce-Android-arm64-Testbuild.apk" > "$artifact_dir/SHA256SUMS.txt"
 
-      - name: Upload test APK artifact
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: veloce-android-arm64-debug-apk
+          name: veloce-android-arm64-apk
           path: src-tauri/gen/android/app/build/outputs/apk/ci-artifact/*
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish public Android test release
+      - name: Publish public Android release asset
         if: contains(github.event.head_commit.message, '[android-test-release]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -106,41 +157,41 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           tag="android-test-v${version}"
           notes_file="$(mktemp)"
-          cat > "$notes_file" <<'NOTES'
-          Öffentlicher Android-Testbuild für ARM64-Geräte.
+          if [[ "$VELOCE_BUILD_CHANNEL" == "release" ]]; then
+            cat > "$notes_file" <<NOTES
+          Android-ARM64-Release ${version} (versionCode 1008).
 
-          Dies ist eine Debug-/Testversion, keine stabile Release-Version. Mindestanforderung: Android 7.0 (API 24). Wegen der Debug-Signatur lässt sich die App eventuell nicht über eine anders signierte Installation aktualisieren. Vor einer nötigen Deinstallation bitte Browserdaten sichern.
+          Paket-ID: com.veloce.browser. Mindestanforderung: Android 7.0 (API 24). Ein Update behält Browserdaten nur, wenn die vorherige Installation dieselbe Paket-ID und denselben Signaturschlüssel verwendet. Der CI-Lauf protokolliert den SHA-256-Fingerabdruck des Zertifikats.
           NOTES
-          apk_path='src-tauri/gen/android/app/build/outputs/apk/ci-artifact/Veloce-Android-arm64-Testbuild.apk'
+          else
+            cat > "$notes_file" <<'NOTES'
+          Öffentlicher Android-ARM64-Testbuild.
+
+          Diese Testversion verwendet die getrennte Paket-ID com.veloce.browser.debug und den Android-Debugschlüssel. Sie kann neben der Release-App installiert werden, aktualisiert aber keine Installation mit Paket-ID com.veloce.browser. Mindestanforderung: Android 7.0 (API 24). Buildnummer: versionCode 1008.
+          NOTES
+          fi
+          apk_path='src-tauri/gen/android/app/build/outputs/apk/ci-artifact/Veloce-Android-arm64.apk'
           checksum_path='src-tauri/gen/android/app/build/outputs/apk/ci-artifact/SHA256SUMS.txt'
           if gh release view "$tag" >/dev/null 2>&1; then
-            # Remove the previous filename from the test release so users do
-            # not mistake an older APK for the newly built one.
-            gh release delete-asset "$tag" "veloce-android-arm64-debug.apk" --yes || true
             gh release upload "$tag" "$apk_path" "$checksum_path" --clobber
           else
-            gh release create "$tag" \
-              "$apk_path" \
-              "$checksum_path" \
-              --title "Veloce Android Testbuild ${version}" \
-              --notes-file "$notes_file" \
-              --prerelease \
-              --target "$GITHUB_SHA"
+            gh release create "$tag" "$apk_path" "$checksum_path" \
+              --title "Veloce Android ${version}" \
+              --notes-file "$notes_file" --prerelease --target "$GITHUB_SHA"
           fi
 
-          # Keep a stable direct-download URL for the website's Android button.
-          # The versioned prerelease above remains available for history.
+          # Stable direct-download URL used by the website's Android button.
           latest_tag="android-test-latest"
-          latest_title="Veloce Android · aktueller Testbuild ${version}"
+          latest_title="Veloce Android · aktueller Build ${version}"
           if gh release view "$latest_tag" >/dev/null 2>&1; then
-            gh release upload "$latest_tag" "$apk_path" "$checksum_path" --clobber
+            gh release upload "$latest_tag" "$apk_path" \
+              'src-tauri/gen/android/app/build/outputs/apk/ci-artifact/Veloce-Android-arm64-Testbuild.apk' \
+              "$checksum_path" --clobber
             gh release edit "$latest_tag" --title "$latest_title" --notes-file "$notes_file"
           else
-            gh release create "$latest_tag" \
-              "$apk_path" \
+            gh release create "$latest_tag" "$apk_path" \
+              'src-tauri/gen/android/app/build/outputs/apk/ci-artifact/Veloce-Android-arm64-Testbuild.apk' \
               "$checksum_path" \
-              --title "$latest_title" \
-              --notes-file "$notes_file" \
-              --prerelease \
-              --target "$GITHUB_SHA"
+              --title "$latest_title" --notes-file "$notes_file" \
+              --prerelease --target "$GITHUB_SHA"
           fi

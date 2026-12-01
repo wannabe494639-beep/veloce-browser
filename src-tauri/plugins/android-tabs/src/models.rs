@@ -11,7 +11,17 @@ pub struct AndroidTabConfig {
     pub chrome_position: String,
     pub zoom: f64,
     pub tracking_protection: bool,
+    pub desktop_site: bool,
+    pub default_desktop_site: bool,
+    pub desktop_site_overrides: std::collections::HashMap<String, bool>,
     pub init_script: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopSiteRules {
+    pub default_desktop_site: bool,
+    pub overrides: std::collections::HashMap<String, bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
