@@ -314,6 +314,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .quick-link-open { width: 100%; min-height: 44px; justify-content: flex-start; gap: 8px; }
   .quick-link-open > span { flex: 1; text-align: left; }
   .start-footer { position: static; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 24px; text-align: center; }
+  /* Keep Android panels inside the usable area between browser controls and system insets. */
   .floating-panel { position: fixed; top: calc(var(--chrome-height, 90px) + 6px); right: 5px; bottom: max(5px, env(safe-area-inset-bottom, 0px)); width: calc(100vw - 10px); max-height: none; border-radius: 14px; }
   .app-shell[data-address-position="bottom"] .floating-panel { top: max(5px, env(safe-area-inset-top, 0px)); bottom: calc(var(--chrome-height, 90px) + 6px); }
   .tabs-overview { min-height: 0; }
