@@ -274,7 +274,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .toolbar-actions .tool-button.protection { display: none; }
   .zoom-value { width: 30px; }
 }
-@media (max-width: 700px) {
+@media (max-width: 700px), (pointer: coarse) and (hover: none) {
   html, body, #root { min-width: 0; min-height: 0; }
   .chrome { padding-top: env(safe-area-inset-top, 0px); }
   .app-shell[data-address-position="bottom"] .chrome { padding-top: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -314,18 +314,21 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .quick-link-open { width: 100%; min-height: 44px; justify-content: flex-start; gap: 8px; }
   .quick-link-open > span { flex: 1; text-align: left; }
   .start-footer { position: static; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 24px; text-align: center; }
-  .floating-panel { position: fixed; top: max(5px, env(safe-area-inset-top, 0px)); right: 5px; bottom: max(5px, env(safe-area-inset-bottom, 0px)); width: calc(100vw - 10px); max-height: none; border-radius: 14px; }
+  .floating-panel { position: fixed; top: calc(var(--chrome-height, 90px) + 6px); right: 5px; bottom: max(5px, env(safe-area-inset-bottom, 0px)); width: calc(100vw - 10px); max-height: none; border-radius: 14px; }
+  .app-shell[data-address-position="bottom"] .floating-panel { top: max(5px, env(safe-area-inset-top, 0px)); bottom: calc(var(--chrome-height, 90px) + 6px); }
   .tabs-overview { min-height: 0; }
   .tabs-overview-list { flex: 1 1 auto; min-height: 0; max-height: none; padding: 10px; }
   .tabs-overview-select { min-height: 70px; }
   .tabs-overview-close { flex-basis: 48px; width: 48px; height: 48px; }
   .tab-overview-new { min-height: 40px; font-size: 11px; }
   .tabs-overview-hint { margin-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; }
-  .settings-panel { height: 100%; padding-bottom: env(safe-area-inset-bottom, 8px); }
-  .settings-layout { display: flex; min-height: 0; max-height: calc(100% - 53px); flex-direction: column; }
+  .settings-panel { display: flex; min-height: 0; height: auto; flex-direction: column; overflow: hidden; padding-bottom: 6px; }
+  .settings-panel > .panel-title { position: relative; z-index: 1; flex: 0 0 45px; background: var(--surface-raised); }
+  .settings-panel > .panel-title .close-panel { flex: 0 0 44px; width: 44px; height: 44px; }
+  .settings-layout { display: flex; flex: 1 1 auto; min-height: 0; max-height: none; flex-direction: column; }
   .settings-nav { flex: 0 0 auto; flex-direction: row; gap: 4px; padding: 8px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .settings-nav button { flex: 0 0 auto; min-height: 40px; padding: 0 10px; font-size: 11px; white-space: nowrap; }
-  .settings-content { flex: 1 1 auto; padding: 4px 8px 14px; }
+  .settings-content { flex: 1 1 auto; min-height: 0; padding: 4px 8px 14px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
   .settings-content h2 { font-size: 19px; }
   .setting-row { min-height: 64px; gap: 12px; padding: 12px; }
   .setting-row strong { font-size: 12px; }
@@ -337,5 +340,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .app-shell[data-address-position="bottom"] .loading-indicator { top: 0; }
   .error-banner, .toast { top: calc(var(--chrome-height, 90px) + 6px); right: 8px; left: 8px; max-width: none; font-size: 12px; }
   .download-list { max-height: calc(100dvh - var(--chrome-height, 90px) - 100px); }
+}
+@media (max-width: 430px) {
+  .setting-row.setting-row-select { align-items: stretch; flex-direction: column; gap: 9px; }
+  .setting-row.setting-row-select > span { flex: 0 0 auto; }
+  .setting-row.setting-row-select select { width: 100%; max-width: none; }
 }
 

@@ -371,7 +371,7 @@ impl Default for BrowserSettings {
             restore_session: true,
             password_autosave: true,
             resume_video_playback: true,
-            theme: "dark".into(),
+            theme: "graphite".into(),
             accent_color: "violet".into(),
             desktop_site_mode: "mobile".into(),
             desktop_site_overrides: HashMap::new(),
@@ -379,6 +379,16 @@ impl Default for BrowserSettings {
             youtube_hide_interruptions: true,
         }
     }
+}
+
+fn normalize_persisted_settings(mut settings: BrowserSettings) -> BrowserSettings {
+    // Older Android builds wrote `dark`, but the current UI only supports
+    // `graphite` and `oled`. Migrate that legacy value before returning or
+    // saving the settings so unrelated preference changes are not rejected.
+    if !["graphite", "oled"].contains(&settings.theme.as_str()) {
+        settings.theme = "graphite".into();
+    }
+    settings
 }
 
 fn desktop_site_for_url(url: &str, settings: &BrowserSettings) -> bool {
@@ -4035,6 +4045,7 @@ fn restore_session(app: AppHandle<Wry>, state: State<'_, AppState>) -> SavedSess
         .as_ref()
         .and_then(|dir| read_json::<BrowserSettings>(&dir.join("settings.json")))
         .unwrap_or_default();
+    saved_settings = normalize_persisted_settings(saved_settings);
     saved_settings.hardware_acceleration = true;
     if let Some(dir) = directory.as_ref() {
         let _ = write_json(&dir.join("settings.json"), &saved_settings);
@@ -4898,6 +4909,7 @@ async fn set_view_visible(
 fn get_settings(app: AppHandle<Wry>, state: State<'_, AppState>) -> BrowserSettings {
     if let Ok(dir) = app_dir(&app) {
         if let Some(mut settings) = read_json::<BrowserSettings>(&dir.join("settings.json")) {
+            settings = normalize_persisted_settings(settings);
             settings.hardware_acceleration = true;
             let _ = write_json(&dir.join("settings.json"), &settings);
             *state
@@ -5562,6 +5574,20 @@ mod tests {
         assert!(settings.youtube_video_fill);
         assert_eq!(settings.desktop_site_mode, "mobile");
         assert!(settings.desktop_site_overrides.is_empty());
+        assert_eq!(settings.theme, "graphite");
+    }
+
+    #[test]
+    fn legacy_or_invalid_saved_theme_is_migrated_before_settings_are_returned() {
+        let legacy: BrowserSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(normalize_persisted_settings(legacy).theme, "graphite");
+
+        let invalid: BrowserSettings =
+            serde_json::from_str(r#"{"theme":"unknown-theme"}"#).unwrap();
+        assert_eq!(normalize_persisted_settings(invalid).theme, "graphite");
+
+        let oled: BrowserSettings = serde_json::from_str(r#"{"theme":"oled"}"#).unwrap();
+        assert_eq!(normalize_persisted_settings(oled).theme, "oled");
     }
 
     #[test]
