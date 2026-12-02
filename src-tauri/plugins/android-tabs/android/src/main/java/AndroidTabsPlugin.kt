@@ -431,6 +431,13 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
                     updateBackHandler()
                 }
 
+                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                    // YouTube and other SPAs update browser history without a
+                    // full page load; keep toolbar Back/Forward state in sync.
+                    sendPageState(tabId, view, loading = view.progress < 100)
+                    updateBackHandler()
+                }
+
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
                     if (request.isForMainFrame) {
                         val payload = JSObject().apply {
@@ -442,7 +449,7 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
             view.webChromeClient = object : WebChromeClient() {
-                override fun onReceivedTitle(view: WebView, title: String?) { sendPageState(tabId, view, loading = false) }
+                override fun onReceivedTitle(view: WebView, title: String?) { sendPageState(tabId, view, loading = view.progress < 100) }
 
                 override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<Uri>>, fileChooserParams: FileChooserParams): Boolean {
                     val launcher = filePicker ?: return false
@@ -504,7 +511,11 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             activeTabId = args.id
             activeIsStart = args.isStart
             applyLayout()
-            tabs[args.id]?.requestFocus()
+            tabs[args.id]?.let { view ->
+                view.requestFocus()
+                // Refresh toolbar history/loading state when an existing native tab becomes active.
+                sendPageState(args.id, view, loading = view.progress < 100)
+            }
             if (args.isStart) shell?.requestFocus()
             updateBackHandler()
         }
@@ -710,20 +721,6 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         if (frame.width > 0) viewportWidth = frame.width
         if (frame.height > 0) viewportHeight = frame.height
         chromeHeight = chromeHeight.coerceIn(0, (viewportHeight * 0.6f).toInt())
-        val pageTop = if (activeIsStart || chromePosition == "bottom") 0 else chromeHeight
-        for ((id, view) in tabs) {
-            // Keep the playing page resumed while its fullscreen custom view is
-            // attached. A window/inset resize must not pause the video underneath it.
-            val isActive = id == activeTabId && !activeIsStart
-            view.visibility = if (isActive) View.VISIBLE else View.GONE
-            val lp = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                (viewportHeight - if (activeIsStart) 0 else chromeHeight).coerceAtLeast(1),
-                Gravity.TOP,
-            ).apply { topMargin = pageTop }
-            view.layoutParams = lp
-            if (isActive) view.onResume() else view.onPause()
-        }
         val shellView = shell ?: return
         if (fullScreenView != null) {
             shellView.visibility = View.GONE
@@ -739,7 +736,33 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         val shellTop = if (!activeIsStart && !overlay && chromePosition == "bottom") (viewportHeight - shellHeight).coerceAtLeast(0) else 0
         shellView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, shellHeight.coerceAtLeast(1), Gravity.TOP).apply { topMargin = shellTop }
         shellView.bringToFront()
+        // The shell and page WebViews are siblings. Align page bounds with the
+        // shell's measured native height after Android applies the new layout
+        // params, avoiding a toolbar/page overlap during resize or inset changes.
+        val measuredChrome = if (!activeIsStart && !overlay && shellView.height == shellHeight) shellView.height else chromeHeight
+        applyPageBounds(measuredChrome)
+        shellView.post {
+            if (root === frame && fullScreenView == null && !activeIsStart && !overlay && shellView.visibility == View.VISIBLE && shellView.height > 0) {
+                applyPageBounds(shellView.height)
+            }
+        }
         frame.requestLayout()
+    }
+
+    private fun applyPageBounds(measuredChromeHeight: Int) {
+        val contentChromeHeight = measuredChromeHeight.coerceIn(0, viewportHeight)
+        val pageTop = if (activeIsStart || chromePosition == "bottom") 0 else contentChromeHeight
+        val pageHeight = (viewportHeight - if (activeIsStart) 0 else contentChromeHeight).coerceAtLeast(1)
+        for ((id, view) in tabs) {
+            // Keep the playing page resumed while its fullscreen custom view is attached.
+            val isActive = id == activeTabId && !activeIsStart
+            view.visibility = if (isActive) View.VISIBLE else View.GONE
+            val current = view.layoutParams as? FrameLayout.LayoutParams
+            if (current == null || current.height != pageHeight || current.topMargin != pageTop) {
+                view.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight, Gravity.TOP).apply { topMargin = pageTop }
+            }
+            if (isActive) view.onResume() else view.onPause()
+        }
     }
 
     private fun updateBackHandler() {

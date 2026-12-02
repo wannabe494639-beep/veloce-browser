@@ -56,8 +56,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .toolbar-row { display: flex; align-items: center; gap: 9px; height: 53px; padding: 6px 12px 7px; }
 .nav-group, .toolbar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; height: 36px; }
 .nav-group button, .tool-button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 9px; color: #b1b2bb; background: transparent; cursor: pointer; transition: background .14s ease, color .14s ease; }
+.nav-group button, .tool-button, .mobile-tabs-toggle, .new-tab { transition-property: background, color, border-color, transform; transition-duration: .14s, .14s, .14s, .12s; transition-timing-function: ease; }
 .nav-group button:hover:not(:disabled), .tool-button:hover { color: #f5f5f7; background: rgba(255,255,255,.065); }
+.nav-group button:active:not(:disabled), .tool-button:active:not(:disabled), .mobile-tabs-toggle:active, .new-tab:active { transform: scale(.94); }
 .nav-group button:disabled { color: #555761; cursor: default; }
+.nav-group button.refreshing svg { animation: spin .85s linear infinite; }
 .tool-button.protection { color: #b8b0ff; }
 .tool-button.selected { border-color: rgba(139,131,233,.22); background: rgba(139,131,233,.11); }
 .download-toggle { position: relative; }
@@ -290,9 +293,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .tab-select { gap: 5px; padding: 0 2px 0 6px; }
   .tab-label { font-size: 10px; }
   .new-tab { flex-basis: 40px; width: 40px; height: 40px; border: 1px solid rgba(255,255,255,.08); border-radius: 11px; }
-  .toolbar-row { height: 47px; gap: 5px; padding: 5px 7px; }
-  .nav-group { gap: 0; width: 66px; }
-  .nav-group button { flex: 0 0 32px; width: 32px; height: 38px; }
+  .toolbar-row { height: 50px; gap: 5px; padding: 5px 7px; }
+  .nav-group { gap: 0; width: 80px; }
+  .nav-group button { flex: 0 0 40px; width: 40px; height: 40px; }
   .nav-group button:nth-child(2), .nav-group button:nth-child(4) { display: none; }
   .omnibox { min-width: 0; height: 37px; gap: 6px; padding-left: 9px; border-radius: 11px; }
   .omnibox input { font-size: 12px; }

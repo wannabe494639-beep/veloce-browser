@@ -8,7 +8,7 @@ import {
   Sparkles, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 
-type Tab = { id: string; url: string; title: string; pinned: boolean; sleeping: boolean; suspended?: boolean; zoom: number; desktopSite?: boolean };
+type Tab = { id: string; url: string; title: string; pinned: boolean; sleeping: boolean; suspended?: boolean; zoom: number; desktopSite?: boolean; canGoBack?: boolean; canGoForward?: boolean };
 type Snapshot = { tabs: Tab[]; activeId: string | null };
 type QuickShortcut = { id: string; label: string; url: string };
 type BookmarkEntry = { id: string; title: string; url: string };
@@ -60,7 +60,7 @@ type YoutubeMetric = {
   resourceHost?: string; resourceType?: string; resourceDurationMs?: number;
   responseStatus?: number | null; transferBytes?: number; stallMs?: number;
 };
-type AndroidPageState = { id: string; url: string; title: string; loading: boolean; desktopSite?: boolean; error?: string };
+type AndroidPageState = { id: string; url: string; title: string; loading: boolean; canGoBack?: boolean; canGoForward?: boolean; desktopSite?: boolean; error?: string };
 type AndroidDownloadEvent = { id: string; fileName: string; path: string; startedAtMs: number; status: DownloadEntry["status"] };
 
 const IS_ANDROID_RUNTIME = /Android/i.test(navigator.userAgent);
@@ -471,7 +471,10 @@ export default function App() {
     void (async () => {
       const registrations = await Promise.allSettled([
         listen<Snapshot>("veloce-tabs-changed", (event) => {
-          setTabs(event.payload.tabs);
+          setTabs((current) => event.payload.tabs.map((tab) => {
+            const previous = current.find((item) => item.id === tab.id);
+            return { ...tab, canGoBack: previous?.canGoBack, canGoForward: previous?.canGoForward };
+          }));
           setActiveId(event.payload.activeId);
           const active = event.payload.tabs.find((tab) => tab.id === event.payload.activeId);
           if (active) setAddress(active.url === START ? "" : active.url);
@@ -481,7 +484,7 @@ export default function App() {
           if (event.payload.id === activeIdRef.current) setAddress(event.payload.url);
         }),
         listen<{ id: string; url: string }>("veloce-page-loaded", (event) => {
-          setLoading(false);
+          if (event.payload.id === activeIdRef.current) setLoading(false);
           setTabs((current) => current.map((tab) => tab.id === event.payload.id ? { ...tab, url: event.payload.url, sleeping: false } : tab));
         }),
         listen<{ id: string; url: string }>("veloce-page-loading", (event) => {
@@ -512,6 +515,20 @@ export default function App() {
         }),
         ...(IS_ANDROID_RUNTIME ? [
           addPluginListener<AndroidPageState>("android-tabs", "page-state", (payload) => {
+            setTabs((current) => current.map((tab) => tab.id === payload.id ? {
+              ...tab,
+              url: payload.url || tab.url,
+              title: payload.title || tab.title,
+              canGoBack: payload.canGoBack ?? tab.canGoBack,
+              canGoForward: payload.canGoForward ?? tab.canGoForward,
+              desktopSite: payload.desktopSite ?? tab.desktopSite,
+              sleeping: false,
+              suspended: false,
+            } : tab));
+            if (payload.id === activeIdRef.current) {
+              setLoading(payload.loading);
+              if (payload.url) setAddress(payload.url === START ? "" : payload.url);
+            }
             void invoke("report_android_page_state", payload).catch((reason) => report(`Android-Seitenstatus konnte nicht gespeichert werden: ${String(reason)}`));
           }),
           addPluginListener<{ url: string }>("android-tabs", "new-tab", (payload) => { void openTab(payload.url); }),
@@ -644,6 +661,17 @@ export default function App() {
   const isStart = !activeTab || activeTab.url === START;
   const pageTitle = activeTab?.title || "Neuer Tab";
   const zoomPercent = Math.round((activeTab?.zoom ?? 1) * 100);
+  const reloadActiveTab = async () => {
+    if (!activeId || isStart) return;
+    setLoading(true);
+    try { await invoke("reload_tab", { id: activeId }); }
+    catch (reason) { setLoading(false); report(`Seite konnte nicht neu geladen werden: ${String(reason)}`); }
+  };
+  const moveHistory = async (direction: "back" | "forward") => {
+    if (!activeId) return;
+    try { await invoke("history_move", { id: activeId, direction }); }
+    catch (reason) { report(`Browser-Verlauf konnte nicht bewegt werden: ${String(reason)}`); }
+  };
 
   const verifyExtensions = async () => {
     setCheckingExtensions(true);
@@ -681,9 +709,9 @@ export default function App() {
       </div>
       <div className="toolbar-row">
         <div className="nav-group">
-          <button type="button" aria-label="Zurück" title="Zurück · Alt+←" disabled={!activeTab || isStart} onClick={() => activeId && void invoke("history_move", { id: activeId, direction: "back" }).catch((reason) => report(String(reason)))}><ArrowLeft size={16}/></button>
-          <button type="button" aria-label="Vorwärts" title="Vorwärts · Alt+→" disabled={!activeTab || isStart} onClick={() => activeId && void invoke("history_move", { id: activeId, direction: "forward" }).catch((reason) => report(String(reason)))}><ArrowRight size={16}/></button>
-          <button type="button" aria-label="Neu laden" title="Neu laden · Ctrl+R" disabled={!activeTab || isStart} onClick={() => activeId && void invoke("reload_tab", { id: activeId }).catch((reason) => report(String(reason)))}><RefreshCw size={15}/></button>
+          <button type="button" aria-label="Zurück" title="Zurück · Alt+←" disabled={!activeTab || isStart || (IS_ANDROID_RUNTIME && !activeTab.canGoBack)} onClick={() => void moveHistory("back")}><ArrowLeft size={16}/></button>
+          <button type="button" aria-label="Vorwärts" title="Vorwärts · Alt+→" disabled={!activeTab || isStart || (IS_ANDROID_RUNTIME && !activeTab.canGoForward)} onClick={() => void moveHistory("forward")}><ArrowRight size={16}/></button>
+          <button type="button" className={loading ? "refreshing" : undefined} aria-label={loading ? "Seite wird geladen" : "Neu laden"} aria-busy={loading} title="Neu laden · Ctrl+R" disabled={!activeTab || isStart} onClick={() => void reloadActiveTab()}><RefreshCw size={15}/></button>
           <button type="button" aria-label="Startseite" title="Startseite" onClick={() => void navigate(START)}><Home size={15}/></button>
         </div>
         <form className="omnibox" onSubmit={(event) => { event.preventDefault(); void navigate(); }}>
