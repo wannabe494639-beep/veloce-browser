@@ -115,7 +115,7 @@ jobs:
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           badging="$($aapt dump badging "$apk")"
           grep -Fq "package: name='$VELOCE_EXPECTED_APPLICATION_ID'" <<<"$badging"
-          grep -Fq "versionCode='1010'" <<<"$badging"
+          grep -Fq "versionCode='1011'" <<<"$badging"
           grep -Fq "sdkVersion:'24'" <<<"$badging"
           grep -Fq 'arm64-v8a' <<<"$badging"
           printf '%s\n' "$badging" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:)"
@@ -159,7 +159,7 @@ jobs:
           notes_file="$(mktemp)"
           if [[ "$VELOCE_BUILD_CHANNEL" == "release" ]]; then
             cat > "$notes_file" <<NOTES
-          Android-ARM64-Release ${version} (versionCode 1010).
+            Android-ARM64-Release ${version} (versionCode 1011).
 
           Paket-ID: com.veloce.browser. Mindestanforderung: Android 7.0 (API 24). Ein Update behält Browserdaten nur, wenn die vorherige Installation dieselbe Paket-ID und denselben Signaturschlüssel verwendet. Der CI-Lauf protokolliert den SHA-256-Fingerabdruck des Zertifikats.
           NOTES
@@ -167,7 +167,7 @@ jobs:
             cat > "$notes_file" <<'NOTES'
           Öffentlicher Android-ARM64-Testbuild.
 
-          Diese Testversion verwendet die getrennte Paket-ID com.veloce.browser.debug und den Android-Debugschlüssel. Sie kann neben der Release-App installiert werden, aktualisiert aber keine Installation mit Paket-ID com.veloce.browser. Mindestanforderung: Android 7.0 (API 24). Buildnummer: versionCode 1010.
+          Diese Testversion verwendet die getrennte Paket-ID com.veloce.browser.debug und den Android-Debugschlüssel. Sie kann neben der Release-App installiert werden, aktualisiert aber keine Installation mit Paket-ID com.veloce.browser. Mindestanforderung: Android 7.0 (API 24). Buildnummer: versionCode 1011.
           NOTES
           fi
           apk_path='src-tauri/gen/android/app/build/outputs/apk/ci-artifact/Veloce-Android-arm64.apk'

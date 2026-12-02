@@ -151,6 +151,10 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     private var overlay = false
     private var viewportWidth = 360
     private var viewportHeight = 800
+    // MainActivity uses edge-to-edge layout. Keep system-bar insets separate
+    // from the CSS toolbar height so sibling WebViews share one coordinate space.
+    private var systemTopInset = 0
+    private var systemBottomInset = 0
     private var chromeHeight = 96
     private var chromePosition = "top"
     private var fullScreenView: View? = null
@@ -280,6 +284,10 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         val pages = FrameLayout(activity).apply { isClickable = false }
         container.addView(pages, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         container.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        container.setOnApplyWindowInsetsListener { view, insets ->
+            updateSystemInsets(insets)
+            insets
+        }
         // The shell WebView is resized to just the browser chrome while a page is
         // active. Its window.innerHeight is therefore no longer the device viewport.
         // Keep page geometry tied to this full-size native container instead.
@@ -303,7 +311,31 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         parent.addView(container, index.coerceAtLeast(0), containerParams)
         root = container
         pageLayer = pages
+        container.post {
+            container.rootWindowInsets?.let(::updateSystemInsets)
+            container.requestApplyInsets()
+        }
         return true
+    }
+
+    private fun updateSystemInsets(insets: WindowInsets) {
+        val top = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            insets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+        } else {
+            @Suppress("DEPRECATION")
+            insets.systemWindowInsetTop
+        }
+        val bottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()).bottom
+        } else {
+            @Suppress("DEPRECATION")
+            insets.systemWindowInsetBottom
+        }
+        if (systemTopInset == top && systemBottomInset == bottom) return
+        systemTopInset = top
+        systemBottomInset = bottom
+        Log.d(TAG, "System insets updated: top=$top bottom=$bottom")
+        applyLayout()
     }
 
     private fun registerFilePicker() {
@@ -707,11 +739,17 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         trigger("page-state", payload)
     }
 
-    private fun pageLayoutParams(): FrameLayout.LayoutParams = FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        (viewportHeight - chromeHeight).coerceAtLeast(1),
-        Gravity.TOP,
-    ).apply { topMargin = if (chromePosition == "top") chromeHeight else 0 }
+    private fun pageLayoutParams(): FrameLayout.LayoutParams {
+        val contentTop = systemTopInset.coerceIn(0, viewportHeight)
+        val contentBottom = (viewportHeight - systemBottomInset).coerceIn(contentTop, viewportHeight)
+        val pageTop = if (chromePosition == "top") (contentTop + chromeHeight).coerceAtMost(contentBottom) else contentTop
+        val pageBottom = if (chromePosition == "bottom") (contentBottom - chromeHeight).coerceAtLeast(pageTop) else contentBottom
+        return FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            (pageBottom - pageTop).coerceAtLeast(1),
+            Gravity.TOP,
+        ).apply { topMargin = pageTop }
+    }
 
     private fun applyLayout() {
         val frame = root ?: return
@@ -721,6 +759,9 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         if (frame.width > 0) viewportWidth = frame.width
         if (frame.height > 0) viewportHeight = frame.height
         chromeHeight = chromeHeight.coerceIn(0, (viewportHeight * 0.6f).toInt())
+        val contentTop = systemTopInset.coerceIn(0, viewportHeight)
+        val contentBottom = (viewportHeight - systemBottomInset).coerceIn(contentTop, viewportHeight)
+        val contentHeight = (contentBottom - contentTop).coerceAtLeast(1)
         val shellView = shell ?: return
         if (fullScreenView != null) {
             shellView.visibility = View.GONE
@@ -729,11 +770,14 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         shellView.visibility = View.VISIBLE
         shellView.setBackgroundColor(if (overlay && !activeIsStart) Color.TRANSPARENT else Color.rgb(16, 17, 20))
         val shellHeight = when {
-            activeIsStart -> viewportHeight
-            overlay -> viewportHeight
-            else -> chromeHeight
+            activeIsStart || overlay -> contentHeight
+            else -> chromeHeight.coerceAtMost(contentHeight)
         }
-        val shellTop = if (!activeIsStart && !overlay && chromePosition == "bottom") (viewportHeight - shellHeight).coerceAtLeast(0) else 0
+        val shellTop = when {
+            activeIsStart || overlay -> contentTop
+            chromePosition == "bottom" -> (contentBottom - shellHeight).coerceAtLeast(contentTop)
+            else -> contentTop
+        }
         shellView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, shellHeight.coerceAtLeast(1), Gravity.TOP).apply { topMargin = shellTop }
         shellView.bringToFront()
         // The shell and page WebViews are siblings. Align page bounds with the
@@ -750,9 +794,20 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun applyPageBounds(measuredChromeHeight: Int) {
-        val contentChromeHeight = measuredChromeHeight.coerceIn(0, viewportHeight)
-        val pageTop = if (activeIsStart || chromePosition == "bottom") 0 else contentChromeHeight
-        val pageHeight = (viewportHeight - if (activeIsStart) 0 else contentChromeHeight).coerceAtLeast(1)
+        val contentTop = systemTopInset.coerceIn(0, viewportHeight)
+        val contentBottom = (viewportHeight - systemBottomInset).coerceIn(contentTop, viewportHeight)
+        val contentChromeHeight = measuredChromeHeight.coerceIn(0, (contentBottom - contentTop).coerceAtLeast(0))
+        val pageTop = when {
+            activeIsStart -> contentTop
+            chromePosition == "bottom" -> contentTop
+            else -> (contentTop + contentChromeHeight).coerceAtMost(contentBottom)
+        }
+        val pageBottom = when {
+            activeIsStart -> contentBottom
+            chromePosition == "bottom" -> (contentBottom - contentChromeHeight).coerceAtLeast(pageTop)
+            else -> contentBottom
+        }
+        val pageHeight = (pageBottom - pageTop).coerceAtLeast(1)
         for ((id, view) in tabs) {
             // Keep the playing page resumed while its fullscreen custom view is attached.
             val isActive = id == activeTabId && !activeIsStart
