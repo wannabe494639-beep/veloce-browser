@@ -1,3 +1,9 @@
+## 0.1.7 — 2026-12-03
+
+- Regenerate Windows and Linux bundle icons from the canonical Veloce logo during release builds.
+- Stop replaying previously buffered Resource Timing entries at each YouTube video click; the startup diagnostic now records only resources that start after the click.
+- This reduces diagnostic work only. It does not claim a fixed improvement in YouTube network or video startup time.
+
 # Changelog
 
 ## 0.1.6 — 2026-11-27

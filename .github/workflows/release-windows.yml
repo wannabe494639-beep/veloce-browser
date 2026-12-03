@@ -44,6 +44,15 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Generate Veloce application icons from the canonical logo
+        run: npm run tauri -- icon src-tauri/assets/veloce-icon.svg
+
+      - name: Verify generated Windows bundle icons
+        shell: bash
+        run: |
+          test -s src-tauri/icons/icon.ico
+          test -s src-tauri/icons/128x128.png
+
       - name: Build and publish NSIS installer
         uses: tauri-apps/tauri-action@v1.0.0
         env:
@@ -93,6 +102,15 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Generate Veloce application icons from the canonical logo
+        run: npm run tauri -- icon src-tauri/assets/veloce-icon.svg
+
+      - name: Verify generated Linux bundle icons
+        shell: bash
+        run: |
+          test -s src-tauri/icons/128x128.png
+          test -s src-tauri/icons/128x128@2x.png
 
       - name: Build and publish Linux packages
         uses: tauri-apps/tauri-action@v1.0.0

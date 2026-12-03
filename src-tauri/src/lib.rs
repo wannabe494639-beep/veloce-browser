@@ -125,7 +125,8 @@ const YOUTUBE_PLAYBACK_DIAGNOSTICS_SCRIPT: &str = r#"(() => {
           });
         }
       });
-      resourceObserver.observe({ type: 'resource', buffered: true });
+      // Only inspect resources started after the video click; replaying the page's full buffered timing history adds avoidable work here.
+      resourceObserver.observe({ type: 'resource', buffered: false });
       // Do not keep a resource observer running indefinitely if playback never starts.
       resourceObserverTimer = window.setTimeout(stopResourceObserver, 30000);
     } catch (_) { stopResourceObserver(); }
