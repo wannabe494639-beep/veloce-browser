@@ -132,6 +132,7 @@ export default function App() {
   const chromeRef = useRef<HTMLDivElement>(null);
   const addressRef = useRef<HTMLInputElement>(null);
   const activeIdRef = useRef<string | null>(null);
+  const backTabIdsRef = useRef<string[]>([]);
   const tabsRef = useRef<Tab[]>([]);
   const sleepTimers = useRef(new Map<string, number>());
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -219,7 +220,12 @@ export default function App() {
   const openTab = useCallback(async (input = START) => {
     try {
       const tab = await invoke<Tab>("open_tab", { input, ...geometry() });
+      const previousId = activeIdRef.current;
+      if (previousId && previousId !== tab.id && tabsRef.current.some((item) => item.id === previousId)) {
+        backTabIdsRef.current = [...backTabIdsRef.current, previousId];
+      }
       setTabs((current) => current.some((item) => item.id === tab.id) ? current : [...current, tab]);
+      activeIdRef.current = tab.id;
       setActiveId(tab.id);
       setAddress(tab.url === START ? "" : tab.url);
       setHomeSearch("");
@@ -229,11 +235,16 @@ export default function App() {
     } catch (reason) { report(String(reason)); return null; }
   }, [geometry, report]);
 
-  const activateTab = useCallback(async (id: string) => {
+  const activateTab = useCallback(async (id: string, recordBackTab = true) => {
     try {
+      const previousId = activeIdRef.current;
+      if (recordBackTab && previousId && previousId !== id && tabsRef.current.some((item) => item.id === previousId)) {
+        backTabIdsRef.current = [...backTabIdsRef.current, previousId];
+      }
       await invoke("activate_tab", { id, ...geometry() });
+      activeIdRef.current = id;
       setActiveId(id);
-      const tab = tabs.find((item) => item.id === id);
+      const tab = tabsRef.current.find((item) => item.id === id);
       setAddress(tab?.url === START ? "" : tab?.url ?? "");
       setPanel(null);
       setError("");
@@ -243,8 +254,10 @@ export default function App() {
   const closeTab = useCallback(async (id: string) => {
     try {
       const snapshot = await invoke<Snapshot>("close_tab", { id });
+      backTabIdsRef.current = backTabIdsRef.current.filter((tabId) => tabId !== id && snapshot.tabs.some((tab) => tab.id === tabId));
       setPanel(null);
       setTabs(snapshot.tabs);
+      activeIdRef.current = snapshot.activeId;
       setActiveId(snapshot.activeId);
       const next = snapshot.tabs.find((tab) => tab.id === snapshot.activeId);
       setAddress(next?.url === START ? "" : next?.url ?? "");
@@ -659,6 +672,8 @@ export default function App() {
   }, [activeId, activeTab?.zoom, closeTab, openTab, panel, report, setZoom, showPanel]);
 
   const isStart = !activeTab || activeTab.url === START;
+  const hasPreviousTab = IS_ANDROID_RUNTIME && backTabIdsRef.current.some((id) => id !== activeId && tabs.some((tab) => tab.id === id));
+  const canGoBackInBrowser = Boolean(activeTab && (IS_ANDROID_RUNTIME ? (!isStart || activeTab.canGoBack || hasPreviousTab) : !isStart));
   const pageTitle = activeTab?.title || "Neuer Tab";
   const zoomPercent = Math.round((activeTab?.zoom ?? 1) * 100);
   const reloadActiveTab = async () => {
@@ -669,6 +684,19 @@ export default function App() {
   };
   const moveHistory = async (direction: "back" | "forward") => {
     if (!activeId) return;
+    if (IS_ANDROID_RUNTIME && direction === "back" && !activeTab?.canGoBack) {
+      const previousIndex = backTabIdsRef.current.findLastIndex((id) => id !== activeId && tabsRef.current.some((tab) => tab.id === id));
+      if (previousIndex >= 0) {
+        const previousId = backTabIdsRef.current[previousIndex];
+        backTabIdsRef.current = backTabIdsRef.current.slice(0, previousIndex);
+        await activateTab(previousId, false);
+        return;
+      }
+      if (!isStart) {
+        await navigate(START);
+        return;
+      }
+    }
     try { await invoke("history_move", { id: activeId, direction }); }
     catch (reason) { report(`Browser-Verlauf konnte nicht bewegt werden: ${String(reason)}`); }
   };
@@ -709,7 +737,7 @@ export default function App() {
       </div>
       <div className="toolbar-row">
         <div className="nav-group">
-          <button type="button" aria-label="Zurück" title="Zurück · Alt+←" disabled={!activeTab || isStart || (IS_ANDROID_RUNTIME && !activeTab.canGoBack)} onClick={() => void moveHistory("back")}><ArrowLeft size={16}/></button>
+          <button type="button" aria-label="Zurück" title="Zurück · Alt+←" disabled={!canGoBackInBrowser} onClick={() => void moveHistory("back")}><ArrowLeft size={16}/></button>
           <button type="button" aria-label="Vorwärts" title="Vorwärts · Alt+→" disabled={!activeTab || isStart || (IS_ANDROID_RUNTIME && !activeTab.canGoForward)} onClick={() => void moveHistory("forward")}><ArrowRight size={16}/></button>
           <button type="button" className={loading ? "refreshing" : undefined} aria-label={loading ? "Seite wird geladen" : "Neu laden"} aria-busy={loading} title="Neu laden · Ctrl+R" disabled={!activeTab || isStart} onClick={() => void reloadActiveTab()}><RefreshCw size={15}/></button>
           <button type="button" aria-label="Startseite" title="Startseite" onClick={() => void navigate(START)}><Home size={15}/></button>
@@ -836,8 +864,8 @@ export default function App() {
             </>}
             {settingsSection === "privacy" && <>
               <h2>Datenschutz</h2>
-              <label className="setting-row"><span><strong>Tracker-Domainnavigation blockieren</strong><small>Blockiert bekannte Tracker nur, wenn sie als Hauptadresse geöffnet werden. Unterressourcen einer Webseite werden damit nicht gefiltert.</small></span><input type="checkbox" checked={settings.trackingProtection} onChange={(event) => changeSettings({trackingProtection:event.target.checked})}/></label>
-              <p className="settings-explainer">Webseiten und Erweiterungen können eigene Netzwerkverbindungen verwenden. Diese Option ist kein vollständiger Inhaltsblocker.</p>
+              <label className="setting-row"><span><strong>{IS_ANDROID_RUNTIME ? "Werbe- und Tracker-Filter" : "Tracker-Domainnavigation blockieren"}</strong><small>{IS_ANDROID_RUNTIME ? "Blockiert bekannte Werbe- und Tracking-Server bei Seitenaufrufen und Unterressourcen." : "Blockiert bekannte Tracker, wenn sie als Hauptadresse geöffnet werden."}</small></span><input type="checkbox" checked={settings.trackingProtection} onChange={(event) => changeSettings({trackingProtection:event.target.checked})}/></label>
+              <p className="settings-explainer">{IS_ANDROID_RUNTIME ? "Android nutzt hier einen schlanken Hostfilter statt Chrome-Erweiterungen. Er kann bekannte Drittanbieter-Werbung und Tracker blockieren, ersetzt aber weder uBlock mit kosmetischen Filtern noch SponsorBlock. Werbung, die YouTube über eigene Video- oder Seitendomains ausliefert, lässt sich damit nicht zuverlässig entfernen." : "Webseiten und Erweiterungen können eigene Netzwerkverbindungen verwenden. Diese Option ist kein vollständiger Inhaltsblocker."}</p>
             </>}
             {settingsSection === "performance" && <>
               <h2>Leistung</h2>
@@ -877,7 +905,7 @@ export default function App() {
             {settingsSection === "extensions" && <>
               <h2>Erweiterungen</h2>
               {IS_ANDROID_RUNTIME ? <>
-                <p className="settings-explainer">Android System WebView unterstützt keine Chrome-Erweiterungen. uBlock Origin Lite, SponsorBlock und Chrome-Web-Store-Installationen werden auf Android nicht als installiert oder aktiv angezeigt.</p>
+                <p className="settings-explainer">Android System WebView unterstützt keine Chrome-Erweiterungen. uBlock Origin Lite und SponsorBlock werden deshalb nicht als installiert angezeigt. Der Veloce-Filter blockiert bekannte Werbe- und Tracker-Hosts direkt in WebView.</p>
                 <div className="extension-list">
                   {(extensionStatuses.length ? extensionStatuses : [
                     {key:"ublock-origin-lite",id:"",name:"uBlock Origin Lite",bundledVersion:"2026.1116.1650",installed:false,enabled:false,removable:false,detail:"Nicht für Android System WebView verfügbar."},
@@ -887,7 +915,7 @@ export default function App() {
                     <small>{extension.detail}</small>
                   </div>)}
                 </div>
-                <div className="capability-note"><ShieldCheck size={16}/><span><strong>Native Filter sind begrenzt</strong><small>Die Android-Version nutzt die System-WebView ohne Extension-API. Der vorhandene Schutz blockiert nur bekannte Tracking-Domain-Navigationen und ersetzt keinen vollständigen uBlock-Filter oder SponsorBlock.</small></span></div>
+                <div className="capability-note"><ShieldCheck size={16}/><span><strong>Native Filter statt Extension-API</strong><small>Bekannte Werbe- und Tracker-Hosts werden bei Unterressourcen gefiltert. Das ersetzt keine kosmetischen uBlock-Filter; YouTube kann Werbung über eigene Domains ausliefern, und SponsorBlock ist nicht aktiv.</small></span></div>
               </> : <>
               <p className="settings-explainer">Installations-, Aktivierungs- und Fehlerstatus werden direkt von WebView2 gelesen. Chrome-Web-Store-Installationen über dessen Webseite werden nicht vorgetäuscht.</p>
               <button type="button" className="extension-check" onClick={() => void openTab("https://chromewebstore.google.com/")}><ExternalLink size={14}/>Chrome Web Store durchsuchen</button>

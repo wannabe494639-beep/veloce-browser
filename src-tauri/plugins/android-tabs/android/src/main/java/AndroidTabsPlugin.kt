@@ -42,6 +42,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -131,6 +132,26 @@ class DesktopSiteRulesArgs {
 class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     private companion object {
         const val TAG = "VeloceAndroidTabs"
+        val FILTERED_RESOURCE_HOSTS = setOf(
+            "adservice.google.com",
+            "doubleclick.net",
+            "googleadservices.com",
+            "googlesyndication.com",
+            "googletagservices.com",
+            "google-analytics.com",
+            "googletagmanager.com",
+            "scorecardresearch.com",
+            "taboola.com",
+            "outbrain.com",
+            "adnxs.com",
+            "criteo.com",
+            "rubiconproject.com",
+            "pubmatic.com",
+            "openx.net",
+            "adsrvr.org",
+            "adform.net",
+            "amazon-adsystem.com",
+        )
     }
 
     private data class DownloadRecord(val fileName: String, val startedAtMs: Long)
@@ -280,10 +301,21 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         if (index < 0) return false
         parent.removeView(webView)
 
-        val container = FrameLayout(activity).apply { setBackgroundColor(Color.rgb(16, 17, 20)) }
-        val pages = FrameLayout(activity).apply { isClickable = false }
+        val container = FrameLayout(activity).apply {
+            setBackgroundColor(Color.rgb(16, 17, 20))
+            clipChildren = true
+            clipToPadding = true
+        }
+        val pages = FrameLayout(activity).apply {
+            isClickable = false
+            clipChildren = true
+            clipToPadding = true
+            setBackgroundColor(Color.TRANSPARENT)
+            elevation = 0f
+        }
         container.addView(pages, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         container.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        webView.elevation = 1f
         container.setOnApplyWindowInsetsListener { view, insets ->
             updateSystemInsets(insets)
             insets
@@ -425,6 +457,16 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             desktopSiteByTab[args.id] = args.desktopSite
             val tabId = args.id
             view.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val host = request.url.host?.lowercase().orEmpty()
+                    if (!request.isForMainFrame && trackingProtection[tabId] == true && isTrackingHost(host)) {
+                        // This callback runs off the UI thread. Return an empty response
+                        // locally so known ad/tracker hosts never need a network round-trip.
+                        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
                     val scheme = uri.scheme?.lowercase().orEmpty()
@@ -528,7 +570,8 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             view.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                 startDownload(url, userAgent, contentDisposition, mimeType)
             })
-            pageLayer?.addView(view, pageLayoutParams()) ?: throw IllegalStateException("Android-Seitenebene ist nicht bereit.")
+            pageLayer?.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                ?: throw IllegalStateException("Android-Seitenebene ist nicht bereit.")
             tabs[tabId] = view
             view.setInitialScale((args.zoom.coerceIn(0.5, 3.0) * 100).toInt())
             view.loadUrl(args.url)
@@ -739,23 +782,8 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         trigger("page-state", payload)
     }
 
-    private fun pageLayoutParams(): FrameLayout.LayoutParams {
-        val contentTop = systemTopInset.coerceIn(0, viewportHeight)
-        val contentBottom = (viewportHeight - systemBottomInset).coerceIn(contentTop, viewportHeight)
-        val pageTop = if (chromePosition == "top") (contentTop + chromeHeight).coerceAtMost(contentBottom) else contentTop
-        val pageBottom = if (chromePosition == "bottom") (contentBottom - chromeHeight).coerceAtLeast(pageTop) else contentBottom
-        return FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            (pageBottom - pageTop).coerceAtLeast(1),
-            Gravity.TOP,
-        ).apply { topMargin = pageTop }
-    }
-
     private fun applyLayout() {
         val frame = root ?: return
-        // Use the Activity's actual content area. React runs inside the shell
-        // WebView, whose height intentionally collapses to the toolbar on pages;
-        // using that WebView's innerHeight here would shrink YouTube to a sliver.
         if (frame.width > 0) viewportWidth = frame.width
         if (frame.height > 0) viewportHeight = frame.height
         chromeHeight = chromeHeight.coerceIn(0, (viewportHeight * 0.6f).toInt())
@@ -763,10 +791,13 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         val contentBottom = (viewportHeight - systemBottomInset).coerceIn(contentTop, viewportHeight)
         val contentHeight = (contentBottom - contentTop).coerceAtLeast(1)
         val shellView = shell ?: return
+        val pages = pageLayer ?: return
         if (fullScreenView != null) {
             shellView.visibility = View.GONE
+            applyPageBounds(contentTop, contentBottom)
             return
         }
+
         shellView.visibility = View.VISIBLE
         shellView.setBackgroundColor(if (overlay && !activeIsStart) Color.TRANSPARENT else Color.rgb(16, 17, 20))
         val shellHeight = when {
@@ -778,46 +809,87 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             chromePosition == "bottom" -> (contentBottom - shellHeight).coerceAtLeast(contentTop)
             else -> contentTop
         }
-        shellView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, shellHeight.coerceAtLeast(1), Gravity.TOP).apply { topMargin = shellTop }
+        shellView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            shellHeight.coerceAtLeast(1),
+            Gravity.TOP,
+        ).apply { topMargin = shellTop }
         shellView.bringToFront()
-        // The shell and page WebViews are siblings. Align page bounds with the
-        // shell's measured native height after Android applies the new layout
-        // params, avoiding a toolbar/page overlap during resize or inset changes.
-        val measuredChrome = if (!activeIsStart && !overlay && shellView.height == shellHeight) shellView.height else chromeHeight
-        applyPageBounds(measuredChrome)
-        shellView.post {
-            if (root === frame && fullScreenView == null && !activeIsStart && !overlay && shellView.visibility == View.VISIBLE && shellView.height > 0) {
-                applyPageBounds(shellView.height)
-            }
-        }
+
+        // Constrain the entire page layer to the rectangle below/above the
+        // actual browser chrome. Each page WebView fills this clipped layer, so
+        // website sticky headers cannot paint into the address/tab controls.
+        val bounds = pageBoundsFor(shellTop, shellHeight, contentTop, contentBottom)
+        applyPageBounds(bounds.first, bounds.second)
         frame.requestLayout()
+        shellView.post {
+            if (root !== frame || fullScreenView != null || shellView.visibility != View.VISIBLE) return@post
+            val currentTop = systemTopInset.coerceIn(0, viewportHeight)
+            val currentBottom = (viewportHeight - systemBottomInset).coerceIn(currentTop, viewportHeight)
+            val currentHeight = (currentBottom - currentTop).coerceAtLeast(1)
+            val currentShellHeight = when {
+                activeIsStart || overlay -> currentHeight
+                else -> chromeHeight.coerceAtMost(currentHeight)
+            }
+            val currentShellTop = when {
+                activeIsStart || overlay -> currentTop
+                chromePosition == "bottom" -> (currentBottom - currentShellHeight).coerceAtLeast(currentTop)
+                else -> currentTop
+            }
+            val currentBounds = pageBoundsFor(currentShellTop, currentShellHeight, currentTop, currentBottom)
+            applyPageBounds(currentBounds.first, currentBounds.second)
+        }
     }
 
-    private fun applyPageBounds(measuredChromeHeight: Int) {
-        val contentTop = systemTopInset.coerceIn(0, viewportHeight)
-        val contentBottom = (viewportHeight - systemBottomInset).coerceIn(contentTop, viewportHeight)
-        val contentChromeHeight = measuredChromeHeight.coerceIn(0, (contentBottom - contentTop).coerceAtLeast(0))
-        val pageTop = when {
-            activeIsStart -> contentTop
-            chromePosition == "bottom" -> contentTop
-            else -> (contentTop + contentChromeHeight).coerceAtMost(contentBottom)
+    private fun pageBoundsFor(shellTop: Int, shellHeight: Int, contentTop: Int, contentBottom: Int): Pair<Int, Int> {
+        if (activeIsStart) return contentTop to contentBottom
+        if (overlay) {
+            return if (chromePosition == "bottom") {
+                contentTop to (contentBottom - chromeHeight).coerceAtLeast(contentTop)
+            } else {
+                (contentTop + chromeHeight).coerceAtMost(contentBottom) to contentBottom
+            }
         }
-        val pageBottom = when {
-            activeIsStart -> contentBottom
-            chromePosition == "bottom" -> (contentBottom - contentChromeHeight).coerceAtLeast(pageTop)
-            else -> contentBottom
+        return if (chromePosition == "bottom") {
+            contentTop to shellTop.coerceIn(contentTop, contentBottom)
+        } else {
+            (shellTop + shellHeight).coerceIn(contentTop, contentBottom) to contentBottom
         }
-        val pageHeight = (pageBottom - pageTop).coerceAtLeast(1)
+    }
+
+    private fun applyPageBounds(pageTop: Int, pageBottom: Int) {
+        val pages = pageLayer ?: return
+        val safeTop = pageTop.coerceIn(0, viewportHeight)
+        val safeBottom = pageBottom.coerceIn(safeTop, viewportHeight)
+        val pageHeight = (safeBottom - safeTop).coerceAtLeast(1)
+        pages.clipChildren = true
+        pages.clipToPadding = true
+        pages.setPadding(0, 0, 0, 0)
+        val current = pages.layoutParams as? FrameLayout.LayoutParams
+        if (current == null || current.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+            current.height != pageHeight || current.topMargin != safeTop) {
+            pages.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                pageHeight,
+                Gravity.TOP,
+            ).apply { topMargin = safeTop }
+        }
+        pages.elevation = 0f
         for ((id, view) in tabs) {
-            // Keep the playing page resumed while its fullscreen custom view is attached.
             val isActive = id == activeTabId && !activeIsStart
             view.visibility = if (isActive) View.VISIBLE else View.GONE
-            val current = view.layoutParams as? FrameLayout.LayoutParams
-            if (current == null || current.height != pageHeight || current.topMargin != pageTop) {
-                view.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight, Gravity.TOP).apply { topMargin = pageTop }
+            val childParams = view.layoutParams as? FrameLayout.LayoutParams
+            if (childParams == null || childParams.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+                childParams.height != ViewGroup.LayoutParams.MATCH_PARENT || childParams.topMargin != 0) {
+                view.layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
             }
             if (isActive) view.onResume() else view.onPause()
         }
+        pages.requestLayout()
+        Log.d(TAG, "Web content clipped: top=$safeTop bottom=$safeBottom height=$pageHeight")
     }
 
     private fun updateBackHandler() {
@@ -909,8 +981,8 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun isTrackingHost(host: String): Boolean {
-        val domains = listOf("adservice.google.com", "doubleclick.net", "google-analytics.com", "googlesyndication.com", "googletagmanager.com", "scorecardresearch.com", "taboola.com", "outbrain.com")
-        return domains.any { host == it || host.endsWith(".$it") }
+        if (host.isBlank()) return false
+        return FILTERED_RESOURCE_HOSTS.any { host == it || host.endsWith(".$it") }
     }
 
     private fun desktopSiteForHost(host: String): Boolean {
