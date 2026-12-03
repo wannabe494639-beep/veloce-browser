@@ -685,7 +685,11 @@ export default function App() {
   const moveHistory = async (direction: "back" | "forward") => {
     if (!activeId) return;
     if (IS_ANDROID_RUNTIME && direction === "back" && !activeTab?.canGoBack) {
-      const previousIndex = backTabIdsRef.current.findLastIndex((id) => id !== activeId && tabsRef.current.some((tab) => tab.id === id));
+      let previousIndex = -1;
+      for (let index = backTabIdsRef.current.length - 1; index >= 0; index -= 1) {
+        const tabId = backTabIdsRef.current[index];
+        if (tabId !== activeId && tabsRef.current.some((tab) => tab.id === tabId)) { previousIndex = index; break; }
+      }
       if (previousIndex >= 0) {
         const previousId = backTabIdsRef.current[previousIndex];
         backTabIdsRef.current = backTabIdsRef.current.slice(0, previousIndex);
