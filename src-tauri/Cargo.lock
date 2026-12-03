@@ -3851,7 +3851,7 @@ dependencies = [
 
 [[package]]
 name = "veloce-browser"
-version = "0.1.7-beta.8"
+version = "0.1.7-beta.9"
 dependencies = [
  "serde",
  "serde_json",

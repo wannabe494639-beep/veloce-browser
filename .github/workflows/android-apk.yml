@@ -66,8 +66,15 @@ jobs:
       - name: Generate the Veloce Android launcher icon
         run: npm run tauri -- icon src-tauri/assets/veloce-icon.svg
 
-      - name: Verify the Android launcher icon was generated
-        run: test -s src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+      - name: Verify the Veloce Android launcher icons
+        shell: bash
+        run: |
+          test -s src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          test -s src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png
+          test -s src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          test -s src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          test -s src-tauri/gen/android/app/src/main/res/values/veloce_icon.xml
+          grep -Fq 'android:roundIcon="@mipmap/ic_launcher_round"' src-tauri/gen/android/app/src/main/AndroidManifest.xml
 
       - name: Prepare protected Android release signing
         env:

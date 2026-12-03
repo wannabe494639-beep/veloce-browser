@@ -1,3 +1,9 @@
+## 0.1.7-beta.9 — 2026-12-03
+
+- Build the Android launcher icon from the same Veloce SVG as desktop releases and add adaptive and round launcher icons for Android 8 and newer.
+- Verify that the generated launcher images and adaptive icon resources are present before packaging.
+- The Android System WebView does not support desktop Chrome extensions; this release does not change YouTube filtering or claim a playback speed improvement.
+
 # Changelog
 
 ## 0.1.7-beta.4 — Android mobile layout and update safety
