@@ -162,6 +162,7 @@ jobs:
         shell: bash
         run: |
           version="$(node -p "require('./package.json').version")"
+          version_code="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("src-tauri/tauri.conf.json","utf8")).bundle.android.versionCode)')"
           tag="android-test-v${version}"
           notes_file="$(mktemp)"
           if [[ "$VELOCE_BUILD_CHANNEL" == "release" ]]; then
@@ -171,7 +172,7 @@ jobs:
           Paket-ID: com.veloce.browser. Mindestanforderung: Android 7.0 (API 24). Ein Update behält Browserdaten nur, wenn die vorherige Installation dieselbe Paket-ID und denselben Signaturschlüssel verwendet. Der CI-Lauf protokolliert den SHA-256-Fingerabdruck des Zertifikats.
           NOTES
           else
-            cat > "$notes_file" <<'NOTES'
+            cat > "$notes_file" <<NOTES
           Öffentlicher Android-ARM64-Testbuild.
 
           Diese Testversion verwendet die getrennte Paket-ID com.veloce.browser.debug und den Android-Debugschlüssel. Sie kann neben der Release-App installiert werden, aktualisiert aber keine Installation mit Paket-ID com.veloce.browser. Mindestanforderung: Android 7.0 (API 24). Buildnummer: versionCode ${version_code}.
