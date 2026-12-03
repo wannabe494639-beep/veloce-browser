@@ -202,3 +202,11 @@ jobs:
               --title "$latest_title" --notes-file "$notes_file" \
               --prerelease --target "$GITHUB_SHA"
           fi
+
+      - name: Record Android release details
+        if: contains(github.event.head_commit.message, '[android-test-release]')
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          version_code="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("src-tauri/tauri.conf.json","utf8")).bundle.android.versionCode)')"
+          echo "Veloce Android beta ${version} · versionCode ${version_code} · ARM64 APK" >> "$GITHUB_STEP_SUMMARY"
