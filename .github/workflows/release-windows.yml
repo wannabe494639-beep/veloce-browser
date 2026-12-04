@@ -61,11 +61,13 @@ jobs:
           tagName: ${{ steps.release-tag.outputs.tag }}
           releaseName: Veloce Browser ${{ steps.release-tag.outputs.tag }}
           releaseBody: |
-            Windows x64 installer and Linux x86_64 AppImage, Debian package, Fedora RPM and source ZIP for Veloce Browser.
+            Windows x64 installer and Linux x86_64 AppImage, Debian package, Fedora RPM, NixOS flake package and source ZIP for Veloce Browser.
 
             Linux uses WebKitGTK 4.1, not Microsoft WebView2. The Debian package targets Debian/Ubuntu-family systems, the RPM targets Fedora, and the AppImage is for other distributions that provide compatible WebKitGTK 4.1 system libraries. The AppImage bundles available GStreamer media plugins but not WebKitGTK.
 
-            CI installs the .deb on Ubuntu 22.04 and the RPM in Fedora 45. These package checks do not claim live YouTube playback on every distribution or device. Review the project README and bundled third-party notices before installing.
+            CI installs the .deb on Ubuntu 22.04 and the RPM in Fedora 45. It also builds the NixOS wrapper against the generated AppImage. These package checks do not claim live YouTube playback on every distribution or device.
+
+            NixOS: download VeloceBrowser-NixOS-flake.tar.gz and install it with: nix --extra-experimental-features 'nix-command flakes' profile install 'tarball+https://github.com/wannabe494639-beep/veloce-browser/releases/latest/download/VeloceBrowser-NixOS-flake.tar.gz'. The flake provides the WebKitGTK runtime; appimage-run is not required.
           releaseDraft: true
           prerelease: false
           releaseAssetNamePattern: VeloceBrowser-Setup-x64[ext]
@@ -87,6 +89,12 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Install Nix for NixOS package validation
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
 
       - name: Install Linux prerequisites
         run: |
@@ -193,10 +201,36 @@ jobs:
           cp "$deb" VeloceBrowser-Linux-x64.deb
           cp "$rpm" VeloceBrowser-Linux-x64.rpm
 
+      - name: Build and verify NixOS package and release flake
+        env:
+          RELEASE_TAG: ${{ needs.windows-installer.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          appimage="$(find src-tauri/target/release/bundle/appimage -type f -name '*.AppImage' -print -quit)"
+          test -n "$appimage"
+          version="${RELEASE_TAG#v}"
+
+          local_dir="$RUNNER_TEMP/veloce-nix-local"
+          bash nix/package-flake.sh "$appimage" "$version" "$local_dir" local
+          nix flake lock "$local_dir"
+          output="$(nix build --no-link --print-out-paths "$local_dir#packages.x86_64-linux.default")"
+          test -x "$output/bin/veloce-browser"
+          test -f "$output/share/applications/veloce-browser.desktop"
+          test -f "$output/share/icons/hicolor/128x128/apps/veloce-browser.png"
+
+          release_dir="$RUNNER_TEMP/veloce-nix-release"
+          bash nix/package-flake.sh "$appimage" "$version" "$release_dir" release
+          cp "$local_dir/flake.lock" "$release_dir/flake.lock"
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+            -czf VeloceBrowser-NixOS-flake.tar.gz -C "$release_dir" \
+            flake.nix flake.lock veloce-browser.desktop veloce-browser.png
+          tar -tzf VeloceBrowser-NixOS-flake.tar.gz
+          test -s VeloceBrowser-NixOS-flake.tar.gz
+
       - name: Attach verified Linux packages to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ needs.windows-installer.outputs.release_tag }}" VeloceBrowser-Linux-x64.AppImage VeloceBrowser-Linux-x64.deb VeloceBrowser-Linux-x64.rpm --clobber
+        run: gh release upload "${{ needs.windows-installer.outputs.release_tag }}" VeloceBrowser-Linux-x64.AppImage VeloceBrowser-Linux-x64.deb VeloceBrowser-Linux-x64.rpm VeloceBrowser-NixOS-flake.tar.gz --clobber
 
       - name: Publish release after Linux validation
         env:
