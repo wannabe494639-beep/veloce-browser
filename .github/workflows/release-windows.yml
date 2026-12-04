@@ -63,9 +63,9 @@ jobs:
           releaseBody: |
             Windows x64 installer and Linux x86_64 AppImage, Debian package, Fedora RPM and source ZIP for Veloce Browser.
 
-            Linux uses WebKitGTK 4.1, not Microsoft WebView2. Fedora users should install the RPM with DNF so WebKitGTK and GStreamer codec dependencies are resolved. The AppImage bundles the available GStreamer media framework but still requires host WebKitGTK 4.1.
+            Linux uses WebKitGTK 4.1, not Microsoft WebView2. The Debian package targets Debian/Ubuntu-family systems, the RPM targets Fedora, and the AppImage is for other distributions that provide compatible WebKitGTK 4.1 system libraries. The AppImage bundles available GStreamer media plugins but not WebKitGTK.
 
-            The Fedora 45 CI check verifies RPM dependency resolution and codec plugin availability, not live YouTube playback. Review the project README and bundled third-party notices before installing.
+            CI installs the .deb on Ubuntu 22.04 and the RPM in Fedora 45. These package checks do not claim live YouTube playback on every distribution or device. Review the project README and bundled third-party notices before installing.
           releaseDraft: true
           prerelease: false
           releaseAssetNamePattern: VeloceBrowser-Setup-x64[ext]
@@ -130,6 +130,22 @@ jobs:
           test -n "$(find squashfs-root -type f -name 'libgstplayback.so' -print -quit)"
           test -n "$(find squashfs-root -type f -name 'libgstlibav.so' -print -quit)"
 
+      - name: Verify Debian package installation on Ubuntu 22.04
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb_dir="src-tauri/target/release/bundle/deb"
+          deb_file="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$deb_file"
+          package_name="$(dpkg-deb --field "$deb_file" Package)"
+          dpkg-deb --field "$deb_file" Depends | tee "$deb_dir/requires.txt"
+          sudo apt-get install -y "./$deb_file"
+          dpkg-query --show "$package_name"
+          app_bin="$(dpkg-query -L "$package_name" | grep -m1 "^/usr/bin/")"
+          test -n "$app_bin"
+          ldd "$app_bin" | tee /tmp/veloce-deb-ldd.txt
+          if grep -q "not found" /tmp/veloce-deb-ldd.txt; then exit 1; fi
+
       - name: Verify RPM dependencies and install it in Fedora 45
         shell: bash
         run: |
@@ -144,7 +160,7 @@ jobs:
           rpm_dir="$(realpath "$rpm_dir")"
           docker run --rm --volume "$rpm_dir:/rpms:ro" fedora:45 bash -lc '
             set -euo pipefail
-            dnf install -y /rpms/*.rpm gstreamer1-tools
+            dnf install -y /rpms/*.rpm
             rpm -q veloce-browser webkit2gtk4.1 gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav
             gst-inspect-1.0 libav >/dev/null
             app_bin="$(rpm -ql veloce-browser | grep -m1 "^/usr/bin/")"

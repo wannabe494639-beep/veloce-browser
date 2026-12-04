@@ -1,3 +1,9 @@
+## 0.1.9 — 2026-12-04
+
+- Fix Fedora 45 release validation by using Fedora's actual `gstreamer1` package for the `gst-inspect-1.0` diagnostic.
+- Add an Ubuntu 22.04 CI installation and dynamic-library check for the Debian package.
+- Document Linux packages for Debian/Ubuntu-family systems and Fedora, with the WebKitGTK requirements and untested-distribution limits for AppImage users.
+
 ## 0.1.8 — 2026-12-04
 
 - Add a native Fedora RPM with explicit WebKitGTK 4.1 and GStreamer runtime dependencies.

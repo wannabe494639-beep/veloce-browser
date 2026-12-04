@@ -14,7 +14,7 @@ https://github.com/wannabe494639-beep/veloce-browser/releases/latest/download/Ve
 https://github.com/wannabe494639-beep/veloce-browser/releases/latest/download/VeloceBrowser-Linux-x64.rpm
 ```
 
-The AppImage is the portable package; `.deb` is intended for Debian/Ubuntu-based distributions; `.rpm` is for Fedora-compatible systems and lets DNF install WebKitGTK and GStreamer dependencies. These links become available only after a successful Linux release workflow. Linux uses WebKitGTK and does not support the bundled WebView2 extensions.
+The `.deb` targets Debian/Ubuntu-family distributions, the `.rpm` targets Fedora, and the AppImage is an option on other distributions that provide compatible WebKitGTK 4.1 system libraries. CI installation checks cover Ubuntu 22.04 and Fedora 45. Do not label every Linux distribution as tested: Arch/Manjaro, openSUSE and other releases are not currently validated. Linux uses WebKitGTK and does not support the bundled WebView2 extensions.
 
 Base44/React Windows button example:
 

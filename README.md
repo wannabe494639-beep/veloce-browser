@@ -36,17 +36,17 @@ Native WebView creation and control calls run on a serialized blocking worker in
 
 The app now obtains the Tauri shell's WebView2 environment and passes that exact environment to each page tab. The integrated extension API remains enabled, so uBlock Origin Lite and SponsorBlock continue to use the same WebView2 profile. Silent, non-video inactive tabs are hidden, set to WebView2's Low memory target, and passed to `TrySuspend`; selected tabs are resumed before being shown. The memory saver applies to already-open background tabs when enabled. No before/after timing or memory improvement has been measured, and YouTube requests, filters, quality, and player behavior were left unchanged.
 
-## Linux packages and Fedora
+## Linux packages
 
-Linux pages are rendered by the system's WebKitGTK 4.1 engine, not Microsoft WebView2. See [Linux installation and media troubleshooting](docs/LINUX.md) for Fedora setup and the verification boundary. On Fedora, install the native RPM so DNF can resolve Fedora's WebKitGTK and GStreamer package names:
+Linux pages use WebKitGTK 4.1, not Microsoft WebView2 or Chromium. Veloce builds a Debian/Ubuntu `.deb`, a Fedora `.rpm`, and an AppImage for other systems that provide the required WebKitGTK 4.1 system libraries. Debian/Ubuntu and Fedora installation checks run in CI (Ubuntu 22.04 and Fedora 45); Arch/Manjaro and openSUSE are not currently validated. See [Linux installation and compatibility](docs/LINUX.md) for package requirements and limits.
+
+On Fedora, install the RPM so DNF resolves system dependencies:
 
 ```sh
 sudo dnf install ./VeloceBrowser-Linux-x64.rpm
 ```
 
-The RPM declares WebKitGTK 4.1, GTK, AppIndicator and GStreamer runtime dependencies, including the free GStreamer good/bad-free and libav plugins used for common YouTube codecs. The release workflow checks RPM dependency resolution inside Fedora 45 and confirms the GStreamer libav plugin is present. That package check does not exercise a live graphical session or prove that YouTube playback succeeds on every Fedora/GPU/codec combination.
-
-The AppImage bundles the GStreamer media framework from the Ubuntu release builder, but WebKitGTK itself remains a host dependency. On Fedora, the RPM is the preferred package because it asks DNF to install the matching system WebKitGTK 4.1 and media packages. The .deb is intended for Debian/Ubuntu distributions.
+The Linux media packages include GStreamer good, bad-free and libav plugins for common formats. CI verifies plugin and package presence, not live YouTube playback on every device.
 
 ## Important engine limits
 
@@ -98,7 +98,7 @@ On Windows, the resulting NSIS installer is:
 
 `src-tauri/target/release/bundle/nsis/Veloce Browser_0.1.2_x64-setup.exe`. This installer is unsigned. Installing it was not part of the build verification.
 
-Tauri builds for the host OS. Windows requires Microsoft C++ Build Tools/Windows SDK and the WebView2 Runtime; macOS requires Xcode command-line tools; Linux requires the documented WebKitGTK/GTK development packages. The release workflow builds Linux x86_64 `.AppImage`, `.deb`, and Fedora `.rpm` packages on Ubuntu 22.04. Fedora package dependencies are verified in a Fedora 45 container; interactive YouTube playback still requires device-level testing. Linux uses WebKitGTK rather than Chromium/WebView2; the bundled WebView2 extensions are Windows-only. Build each release on its target OS or use the project's platform CI. A Windows build does not validate the macOS or Linux backend.
+Tauri builds for the host OS. Windows requires Microsoft C++ Build Tools/Windows SDK and the WebView2 Runtime; macOS requires Xcode command-line tools; Linux requires the documented WebKitGTK/GTK development packages. The release workflow builds Linux x86_64 `.AppImage`, `.deb`, and Fedora `.rpm` packages on Ubuntu 22.04. CI installs the `.deb` on Ubuntu 22.04 and checks RPM dependencies in Fedora 45; interactive YouTube playback still requires device-level testing. Linux uses WebKitGTK rather than Chromium/WebView2; the bundled WebView2 extensions are Windows-only. Build each release on its target OS or use the project's platform CI. A Windows build does not validate the macOS or Linux backend.
 
 ## Data
 

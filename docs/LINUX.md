@@ -1,37 +1,58 @@
-# Linux installation and media support
+# Linux installation and compatibility
 
-## Linux engine
+## Engine and supported package families
 
-Veloce uses Tauri's native WebKitGTK renderer on Linux. It does not use Microsoft WebView2 or Chromium on Fedora. The Linux build targets WebKitGTK 4.1 (GTK 3 with libsoup 3); install the Fedora-native RPM so DNF resolves the matching system engine and libraries.
+On Linux, Veloce renders pages with the system WebKitGTK 4.1 engine through Tauri/Wry. It does not use Microsoft WebView2 or Chromium. Install the package suited to your distribution so its package manager can resolve the native engine, GTK, OpenSSL and media dependencies.
 
-## Fedora 45 installation
+| Distribution family | Package | Status |
+| --- | --- | --- |
+| Debian 12 / Ubuntu 22.04 and compatible derivatives such as Linux Mint and Pop!_OS | `.deb` | Built in CI; the release workflow installs it on Ubuntu 22.04. Other versions should be checked for matching package names. |
+| Fedora | `.rpm` | Built in CI; dependency installation is checked in a Fedora 45 container. |
+| Other distributions that provide WebKitGTK 4.1, GTK 3 and compatible system libraries | AppImage | Built in CI. The AppImage bundles the available GStreamer media plugins, but WebKitGTK and its system libraries remain host dependencies. |
+
+The Debian/Ubuntu package and Fedora RPM are the recommended choices for those families because their package managers install declared dependencies. Arch/Manjaro, openSUSE and other distributions may be able to run the AppImage when the required WebKitGTK 4.1 system libraries are present, but those distributions are not part of the current CI installation checks. This is a practical package matrix, not a guarantee for every distribution, release, architecture or desktop environment. Current packages are x86_64.
+
+## Fedora installation
 
 Download the x86_64 RPM from the GitHub release or directly from:
 
 `https://github.com/wannabe494639-beep/veloce-browser/releases/latest/download/VeloceBrowser-Linux-x64.rpm`
 
-Install it with DNF:
+Install with DNF:
 
 ```sh
 sudo dnf install ./VeloceBrowser-Linux-x64.rpm
 ```
 
-The RPM declares dependencies on `webkit2gtk4.1`, GTK 3, AppIndicator, OpenSSL and GStreamer, including Fedora's `gstreamer1-plugins-good`, `gstreamer1-plugins-bad-free` and `gstreamer1-plugin-libav`. DNF installs them from the configured Fedora repositories. The additional codec plugins cover common YouTube formats but cannot guarantee playback for every video, codec, DRM mode, GPU driver or network condition.
+The RPM declares Fedora-native dependencies for WebKitGTK 4.1, GTK 3, AppIndicator, OpenSSL and GStreamer, including the good, bad-free and libav plugins. Fedora's `gstreamer1` package provides `gst-inspect-1.0`; if the diagnostic command is missing, install `gstreamer1` from the enabled Fedora repositories. Do not add a third-party codec repository solely to test Veloce.
 
-If a video has no image or sound after installation, check that GStreamer can load its libav plugin:
+The included plugins cover common formats but cannot guarantee playback for every codec, DRM mode, GPU driver, video or network condition.
+
+## Debian and Ubuntu installation
+
+Download the x86_64 `.deb` from the GitHub release and install it using the system package manager:
 
 ```sh
-gst-inspect-1.0 libav
+sudo apt install ./VeloceBrowser-Linux-x64.deb
 ```
 
-If the command is missing, install Fedora's diagnostic tools with `sudo dnf install gstreamer1-tools`. Do not install third-party codec repositories just to test this build.
+The package declares WebKitGTK 4.1, GTK, AppIndicator, OpenSSL and GStreamer dependencies. The release workflow checks installation and dynamic library resolution on Ubuntu 22.04. Derivatives and different releases can rename or split system packages; if the package manager reports an unavailable dependency, use a distribution-compatible AppImage setup only if its WebKitGTK requirements are met, or wait for a package targeted to that distribution.
 
-## AppImage and Debian package
+## AppImage
 
-The AppImage is built on Ubuntu with Tauri's `bundleMediaFramework` option and the available GStreamer base, good, bad-free and libav plugins. CI checks that the playback and libav plugin files are present in the generated image. WebKitGTK itself is not bundled, so the host still needs WebKitGTK 4.1 and its system libraries. The RPM is the recommended Fedora package because it declares Fedora package dependencies.
+The AppImage is built on Ubuntu with Tauri's `bundleMediaFramework` option. CI confirms that GStreamer playback and libav plugin files are present in the image. WebKitGTK itself is not bundled, so the host must provide WebKitGTK 4.1 (GTK 3 / libsoup 3) and compatible system libraries.
 
-The `.deb` is intended for Debian/Ubuntu and declares its matching package names. Linux has no bundled WebView2 Chrome extensions; extension support in the app is Windows-WebView2-specific.
+Make the AppImage executable and run it:
 
-## Verification boundary
+```sh
+chmod +x VeloceBrowser-Linux-x64.AppImage
+./VeloceBrowser-Linux-x64.AppImage
+```
 
-The release workflow verifies that the RPM declares its Fedora runtime dependencies, installs it in a Fedora 45 container, checks for unresolved dynamic libraries and confirms GStreamer libav plugin availability. It does not launch a graphical desktop session, play a live YouTube video or exercise GPU acceleration. Those runtime behaviors must be checked on a Fedora 45 desktop. No fixed video startup time or universal codec compatibility is promised.
+The AppImage can be a convenient option on distributions without a dedicated package, but it does not remove the WebKitGTK host requirement.
+
+## Video and extension limits
+
+Linux video rendering and decoding depend on WebKitGTK, GStreamer plugins, the installed GPU driver, website support and network conditions. The CI checks package installation and plugin presence; it does not launch a graphical desktop session, play a live YouTube video or exercise GPU acceleration. No fixed video startup time or universal codec compatibility is promised.
+
+Browser extension support is platform-specific. The bundled WebView2 extensions are Windows-only; the Linux WebKitGTK build does not provide Chrome Web Store installation.
