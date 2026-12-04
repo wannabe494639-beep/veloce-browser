@@ -1,0 +1,61 @@
+{
+  description = "Veloce Browser for NixOS";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+  outputs = { nixpkgs, ... }:
+    let
+      system = "x86_64-linux";
+      pkgs = import nixpkgs {
+        inherit system;
+        # The project has no open-source license yet. Allow this package only,
+        # without requiring a global allowUnfree setting on the user's system.
+        config.allowUnfreePredicate = pkg: (pkg.pname or null) == "veloce-browser";
+      };
+    in {
+      packages.${system}.default = pkgs.appimageTools.wrapType2 {
+        pname = "veloce-browser";
+        version = "@@VERSION@@";
+        src = @@APPIMAGE_SOURCE@@;
+
+        # NixOS does not provide the conventional /usr/lib paths expected by
+        # AppImages. The FHS wrapper supplies WebKitGTK and runtime libraries
+        # from the pinned Nixpkgs input; no separate appimage-run install is needed.
+        extraPkgs = pkgs: with pkgs; [
+          webkitgtk_4_1
+          gtk3
+          glib-networking
+          gsettings-desktop-schemas
+          libayatana-appindicator
+          openssl
+          gst_all_1.gstreamer
+          gst_all_1.gst-plugins-base
+          gst_all_1.gst-plugins-good
+          gst_all_1.gst-plugins-bad
+          gst_all_1.gst-libav
+          libxkbcommon
+          wayland
+          libGL
+          alsa-lib
+          pipewire
+          fontconfig
+          dbus
+        ];
+
+        extraInstallCommands = ''
+          install -Dm644 ${./veloce-browser.desktop} "$out/share/applications/veloce-browser.desktop"
+          install -Dm644 ${./veloce-browser.png} "$out/share/icons/hicolor/128x128/apps/veloce-browser.png"
+          substituteInPlace "$out/share/applications/veloce-browser.desktop" \
+            --replace-fail "@VELOCE_EXEC@" "$out/bin/veloce-browser"
+        '';
+
+        meta = with pkgs.lib; {
+          description = "Veloce desktop browser";
+          homepage = "https://venomous-velox-speed-core.base44.app";
+          license = licenses.unfree;
+          platforms = [ system ];
+          mainProgram = "veloce-browser";
+        };
+      };
+    };
+}
