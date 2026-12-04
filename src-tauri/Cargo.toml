@@ -1,6 +1,6 @@
 [package]
 name = "veloce-browser"
-version = "0.1.9"
+version = "0.1.10"
 description = "Veloce Browser"
 authors = ["Veloce"]
 edition = "2021"

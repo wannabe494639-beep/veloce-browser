@@ -1,6 +1,7 @@
-## 0.1.9 — 2026-12-04
+## 0.1.10 — 2026-12-04
 
 - Fix Fedora 45 release validation by using Fedora's actual `gstreamer1` package for the `gst-inspect-1.0` diagnostic.
+- Avoid SIGPIPE in Ubuntu and Fedora package checks by scanning package file lists without closing a pipe early.
 - Add an Ubuntu 22.04 CI installation and dynamic-library check for the Debian package.
 - Document Linux packages for Debian/Ubuntu-family systems and Fedora, with the WebKitGTK requirements and untested-distribution limits for AppImage users.
 

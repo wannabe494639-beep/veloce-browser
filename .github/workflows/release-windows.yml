@@ -141,7 +141,13 @@ jobs:
           dpkg-deb --field "$deb_file" Depends | tee "$deb_dir/requires.txt"
           sudo apt-get install -y "./$deb_file"
           dpkg-query --show "$package_name"
-          app_bin="$(dpkg-query -L "$package_name" | grep -m1 "^/usr/bin/")"
+          dpkg-query -L "$package_name" > /tmp/veloce-deb-files.txt
+          app_bin=""
+          while IFS= read -r candidate; do
+            case "$candidate" in
+              /usr/bin/*) app_bin="$candidate"; break ;;
+            esac
+          done < /tmp/veloce-deb-files.txt
           test -n "$app_bin"
           ldd "$app_bin" | tee /tmp/veloce-deb-ldd.txt
           if grep -q "not found" /tmp/veloce-deb-ldd.txt; then exit 1; fi
@@ -163,7 +169,14 @@ jobs:
             dnf install -y /rpms/*.rpm
             rpm -q veloce-browser webkit2gtk4.1 gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav
             gst-inspect-1.0 libav >/dev/null
-            app_bin="$(rpm -ql veloce-browser | grep -m1 "^/usr/bin/")"
+            rpm -ql veloce-browser > /tmp/veloce-rpm-files.txt
+            app_bin=""
+            while IFS= read -r candidate; do
+              case "$candidate" in
+                /usr/bin/*) app_bin="$candidate"; break ;;
+              esac
+            done < /tmp/veloce-rpm-files.txt
+            test -n "$app_bin"
             ldd "$app_bin" | tee /tmp/veloce-ldd.txt
             if grep -q "not found" /tmp/veloce-ldd.txt; then exit 1; fi
           '
