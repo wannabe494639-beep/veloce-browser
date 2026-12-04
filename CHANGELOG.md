@@ -1,3 +1,9 @@
+## 0.1.8 — 2026-12-04
+
+- Add a native Fedora RPM with explicit WebKitGTK 4.1 and GStreamer runtime dependencies.
+- Install GStreamer base, good, bad-free and libav plugins in the Ubuntu AppImage build environment so the enabled media framework can include available decoders.
+- Build the RPM and verify its dependency resolution and libav plugin in Fedora 45 CI; no live YouTube playback result is claimed.
+
 ## 0.1.7 — 2026-12-03
 
 - Regenerate Windows and Linux bundle icons from the canonical Veloce logo during release builds.

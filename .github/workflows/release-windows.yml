@@ -61,10 +61,12 @@ jobs:
           tagName: ${{ steps.release-tag.outputs.tag }}
           releaseName: Veloce Browser ${{ steps.release-tag.outputs.tag }}
           releaseBody: |
-            Windows x64 installer for Veloce Browser.
+            Windows x64 installer and Linux x86_64 AppImage, Debian package, Fedora RPM and source ZIP for Veloce Browser.
 
-            Requires the Microsoft Edge WebView2 Runtime. Review the project README and bundled third-party notices before installing.
-          releaseDraft: false
+            Linux uses WebKitGTK 4.1, not Microsoft WebView2. Fedora users should install the RPM with DNF so WebKitGTK and GStreamer codec dependencies are resolved. The AppImage bundles the available GStreamer media framework but still requires host WebKitGTK 4.1.
+
+            The Fedora 45 CI check verifies RPM dependency resolution and codec plugin availability, not live YouTube playback. Review the project README and bundled third-party notices before installing.
+          releaseDraft: true
           prerelease: false
           releaseAssetNamePattern: VeloceBrowser-Setup-x64[ext]
           args: --bundles nsis
@@ -89,7 +91,7 @@ jobs:
       - name: Install Linux prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libfuse2
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libfuse2 rpm gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-tools
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -112,19 +114,63 @@ jobs:
           test -s src-tauri/icons/128x128.png
           test -s src-tauri/icons/128x128@2x.png
 
-      - name: Build and publish Linux packages
-        uses: tauri-apps/tauri-action@v1.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ needs.windows-installer.outputs.release_tag }}
-          releaseName: Veloce Browser ${{ needs.windows-installer.outputs.release_tag }}
-          releaseBody: |
-            Windows x64 installer and Linux x64 packages for Veloce Browser.
+      - name: Build Linux packages
+        run: npm run tauri -- build --bundles appimage,deb,rpm
 
-            Linux builds use WebKitGTK; extension support differs from Windows WebView2. Review the project README and bundled third-party notices before installing.
-          releaseDraft: false
-          prerelease: false
-          releaseAssetNamePattern: VeloceBrowser-Linux-x64[ext]
-          args: --bundles appimage,deb
+      - name: Verify AppImage contains bundled GStreamer plugins
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimage="$(find src-tauri/target/release/bundle/appimage -type f -name '*.AppImage' -print -quit)"
+          test -n "$appimage"
+          extract_dir="$RUNNER_TEMP/veloce-appimage-check"
+          mkdir -p "$extract_dir"
+          cd "$extract_dir"
+          "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null
+          test -n "$(find squashfs-root -type f -name 'libgstplayback.so' -print -quit)"
+          test -n "$(find squashfs-root -type f -name 'libgstlibav.so' -print -quit)"
+
+      - name: Verify RPM dependencies and install it in Fedora 45
+        shell: bash
+        run: |
+          set -euo pipefail
+          rpm_dir="src-tauri/target/release/bundle/rpm"
+          rpm_file="$(find "$rpm_dir" -maxdepth 1 -type f -name '*.rpm' -print -quit)"
+          test -n "$rpm_file"
+          rpm -qpR "$rpm_file" | tee "$rpm_dir/requires.txt"
+          for package in webkit2gtk4.1 gtk3 libayatana-appindicator-gtk3 openssl-libs gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav; do
+            grep -Fq "$package" "$rpm_dir/requires.txt"
+          done
+          rpm_dir="$(realpath "$rpm_dir")"
+          docker run --rm --volume "$rpm_dir:/rpms:ro" fedora:45 bash -lc '
+            set -euo pipefail
+            dnf install -y /rpms/*.rpm gstreamer1-tools
+            rpm -q veloce-browser webkit2gtk4.1 gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav
+            gst-inspect-1.0 libav >/dev/null
+            app_bin="$(rpm -ql veloce-browser | grep -m1 "^/usr/bin/")"
+            ldd "$app_bin" | tee /tmp/veloce-ldd.txt
+            if grep -q "not found" /tmp/veloce-ldd.txt; then exit 1; fi
+          '
+
+      - name: Prepare stable Linux release asset names
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimage="$(find src-tauri/target/release/bundle/appimage -type f -name '*.AppImage' -print -quit)"
+          deb="$(find src-tauri/target/release/bundle/deb -type f -name '*.deb' -print -quit)"
+          rpm="$(find src-tauri/target/release/bundle/rpm -type f -name '*.rpm' -print -quit)"
+          test -n "$appimage" && test -n "$deb" && test -n "$rpm"
+          cp "$appimage" VeloceBrowser-Linux-x64.AppImage
+          cp "$deb" VeloceBrowser-Linux-x64.deb
+          cp "$rpm" VeloceBrowser-Linux-x64.rpm
+
+      - name: Attach verified Linux packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.windows-installer.outputs.release_tag }}" VeloceBrowser-Linux-x64.AppImage VeloceBrowser-Linux-x64.deb VeloceBrowser-Linux-x64.rpm --clobber
+
+      - name: Publish release after Linux validation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${{ needs.windows-installer.outputs.release_tag }}" --draft=false
 

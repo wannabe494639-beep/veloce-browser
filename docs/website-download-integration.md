@@ -11,9 +11,10 @@ Linux x86_64 downloads use the same direct-release pattern:
 ```text
 https://github.com/wannabe494639-beep/veloce-browser/releases/latest/download/VeloceBrowser-Linux-x64.AppImage
 https://github.com/wannabe494639-beep/veloce-browser/releases/latest/download/VeloceBrowser-Linux-x64.deb
+https://github.com/wannabe494639-beep/veloce-browser/releases/latest/download/VeloceBrowser-Linux-x64.rpm
 ```
 
-The AppImage is the portable package; `.deb` is intended for Debian/Ubuntu-based distributions. These links become available only after a successful Linux release workflow. Linux uses WebKitGTK and does not support the bundled WebView2 extensions.
+The AppImage is the portable package; `.deb` is intended for Debian/Ubuntu-based distributions; `.rpm` is for Fedora-compatible systems and lets DNF install WebKitGTK and GStreamer dependencies. These links become available only after a successful Linux release workflow. Linux uses WebKitGTK and does not support the bundled WebView2 extensions.
 
 Base44/React Windows button example:
 
@@ -27,7 +28,7 @@ Base44/React Windows button example:
 </a>
 ```
 
-Linux buttons should use the AppImage or Debian links above. Label the `.deb` for Debian/Ubuntu systems and explain that the AppImage bundles WebKit's media framework. The site should only mark Linux as available after both release assets exist; the `latest/download` URL alone cannot make an unpublished package available.
+Linux buttons can offer the AppImage, Debian package and Fedora RPM above. Label the `.deb` for Debian/Ubuntu systems and `.rpm` for Fedora; explain that the AppImage bundles WebKit's media framework but still needs host WebKitGTK 4.1. The site should only mark Linux as available after both release assets exist; the `latest/download` URL alone cannot make an unpublished package available.
 
 The URLs become valid after the matching `v*` tag workflow finishes successfully and publishes its assets. The workflow in `.github/workflows/release-windows.yml` creates the Windows installer and source archive, then builds Linux packages. To publish an update, update the app version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, push the changes, and push a matching version tag. Each release includes `VeloceBrowser-Source.zip`, created from committed source only; it excludes the local browser profile and saved website credentials.
 

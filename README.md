@@ -36,6 +36,18 @@ Native WebView creation and control calls run on a serialized blocking worker in
 
 The app now obtains the Tauri shell's WebView2 environment and passes that exact environment to each page tab. The integrated extension API remains enabled, so uBlock Origin Lite and SponsorBlock continue to use the same WebView2 profile. Silent, non-video inactive tabs are hidden, set to WebView2's Low memory target, and passed to `TrySuspend`; selected tabs are resumed before being shown. The memory saver applies to already-open background tabs when enabled. No before/after timing or memory improvement has been measured, and YouTube requests, filters, quality, and player behavior were left unchanged.
 
+## Linux packages and Fedora
+
+Linux pages are rendered by the system's WebKitGTK 4.1 engine, not Microsoft WebView2. See [Linux installation and media troubleshooting](docs/LINUX.md) for Fedora setup and the verification boundary. On Fedora, install the native RPM so DNF can resolve Fedora's WebKitGTK and GStreamer package names:
+
+```sh
+sudo dnf install ./VeloceBrowser-Linux-x64.rpm
+```
+
+The RPM declares WebKitGTK 4.1, GTK, AppIndicator and GStreamer runtime dependencies, including the free GStreamer good/bad-free and libav plugins used for common YouTube codecs. The release workflow checks RPM dependency resolution inside Fedora 45 and confirms the GStreamer libav plugin is present. That package check does not exercise a live graphical session or prove that YouTube playback succeeds on every Fedora/GPU/codec combination.
+
+The AppImage bundles the GStreamer media framework from the Ubuntu release builder, but WebKitGTK itself remains a host dependency. On Fedora, the RPM is the preferred package because it asks DNF to install the matching system WebKitGTK 4.1 and media packages. The .deb is intended for Debian/Ubuntu distributions.
+
 ## Important engine limits
 
 Tauri/Wry uses the system WebView: WebView2 on Windows, WKWebView on macOS and WebKitGTK on Linux. The two bundled extensions are supported only on Windows, when the WebView2 Runtime exposes the browser-extension API (Runtime 120 or newer); Veloce confirms installation and enabled status through that API but cannot promise that every Chrome extension API is implemented by WebView2. Direct Chrome Web Store installation is not implemented. SponsorBlock depends on its upstream segment service, and uBlock Origin Lite uses its own filter lists. The conservative Rust top-level tracker list is separate and is not a full subresource blocker. There is no password vault or cross-device sync.
@@ -66,7 +78,7 @@ For YouTube, Veloce leaves requests, filters, player quality and bundled extensi
 
 ## Build
 
-The release workflow runs when a `v*` tag is pushed. It attaches the Windows NSIS installer, Linux x86_64 AppImage and Debian package, and a clean source archive made from the tag (not the local browser profile). The website can download the latest platform package directly from the release asset without opening GitHub's release page; see [the website download integration](docs/website-download-integration.md).
+The release workflow runs when a `v*` tag is pushed. It attaches the Windows NSIS installer, Linux x86_64 AppImage, Debian package, Fedora RPM and a clean source archive made from the tag (not the local browser profile). The website can download the latest platform package directly from the release asset without opening GitHub's release page; see [the website download integration](docs/website-download-integration.md).
 
 Install Node.js/npm, Rust stable, and the native Tauri prerequisites for the operating system you are building on. The complete target-specific prerequisites are maintained by the [official Tauri prerequisites guide](https://tauri.app/start/prerequisites/).
 
@@ -86,7 +98,7 @@ On Windows, the resulting NSIS installer is:
 
 `src-tauri/target/release/bundle/nsis/Veloce Browser_0.1.2_x64-setup.exe`. This installer is unsigned. Installing it was not part of the build verification.
 
-Tauri builds for the host OS. Windows requires Microsoft C++ Build Tools/Windows SDK and the WebView2 Runtime; macOS requires Xcode command-line tools; Linux requires the documented WebKitGTK/GTK development packages. The release workflow builds Linux x86_64 `.AppImage` and `.deb` packages on Ubuntu 22.04. Linux uses WebKitGTK rather than Chromium/WebView2; the bundled WebView2 extensions are Windows-only. Build each release on its target OS or use the project's platform CI. A Windows build does not validate the macOS or Linux backend.
+Tauri builds for the host OS. Windows requires Microsoft C++ Build Tools/Windows SDK and the WebView2 Runtime; macOS requires Xcode command-line tools; Linux requires the documented WebKitGTK/GTK development packages. The release workflow builds Linux x86_64 `.AppImage`, `.deb`, and Fedora `.rpm` packages on Ubuntu 22.04. Fedora package dependencies are verified in a Fedora 45 container; interactive YouTube playback still requires device-level testing. Linux uses WebKitGTK rather than Chromium/WebView2; the bundled WebView2 extensions are Windows-only. Build each release on its target OS or use the project's platform CI. A Windows build does not validate the macOS or Linux backend.
 
 ## Data
 
