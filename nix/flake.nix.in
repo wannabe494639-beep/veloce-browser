@@ -6,7 +6,12 @@
   outputs = { nixpkgs, ... }:
     let
       system = "x86_64-linux";
-      pkgs = import nixpkgs { inherit system; };
+      pkgs = import nixpkgs {
+        inherit system;
+        # The project has no open-source license yet. Allow this package only,
+        # without requiring a global allowUnfree setting on the user's system.
+        config.allowUnfreePredicate = pkg: (pkg.pname or null) == "veloce-browser";
+      };
     in {
       packages.${system}.default = pkgs.appimageTools.wrapType2 {
         pname = "veloce-browser";
