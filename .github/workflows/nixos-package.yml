@@ -1,0 +1,43 @@
+name: NixOS package
+
+on:
+  pull_request:
+    paths:
+      - "nix/**"
+      - ".github/workflows/nixos-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build wrapped AppImage on Nix
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Download latest Linux AppImage for packaging check
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            https://github.com/wannabe494639-beep/veloce-browser/releases/latest/download/VeloceBrowser-Linux-x64.AppImage \
+            --output "$RUNNER_TEMP/VeloceBrowser-Linux-x64.AppImage"
+
+      - name: Generate and build NixOS package
+        run: |
+          set -euo pipefail
+          nix_dir="$RUNNER_TEMP/veloce-nix-check"
+          nix/ package-flake.sh "$RUNNER_TEMP/VeloceBrowser-Linux-x64.AppImage" 0.0.0 "$nix_dir" local
+          nix flake lock "$nix_dir"
+          output=$(nix build --no-link --print-out-paths "$nix_dir#packages.x86_64-linux.default")
+          test -x "$output/bin/veloce-browser"
+          test -f "$output/share/applications/veloce-browser.desktop"
+          test -f "$output/share/icons/hicolor/128x128/apps/veloce-browser.png"
