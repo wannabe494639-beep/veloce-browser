@@ -3772,12 +3772,91 @@ fn create_webview(app: &AppHandle<Wry>, state: &AppState, tab: &BrowserTab) -> R
                 );
                 true
             })
-            .on_new_window(move |url, _features| {
-                if matches!(url.scheme(), "http" | "https") {
-                    let _ =
-                        app_popup.emit("veloce-new-tab-requested", json!({"url": url.as_str()}));
+            .on_new_window(move |url, features| {
+                // A popup must remain a real child webview. Replacing it with an
+                // independent tab loses window.opener/postMessage, which breaks
+                // OAuth and other sign-in hand-offs that use window.open().
+                let supported = matches!(url.scheme(), "http" | "https")
+                    || (url.scheme() == "about" && url.as_str() == "about:blank");
+                if !supported {
+                    let _ = app_popup.emit(
+                        "veloce-native-warning",
+                        json!({
+                            "message": format!(
+                                "Ein Website-Popup mit dem Protokoll '{}' wurde blockiert.",
+                                url.scheme()
+                            )
+                        }),
+                    );
+                    return NewWindowResponse::Deny;
                 }
-                NewWindowResponse::Deny
+
+                let requested_site = url.host_str().unwrap_or("Anmeldeseite").to_string();
+                let popup_label = format!("veloce-popup-{}", uuid::Uuid::new_v4().simple());
+                let app_popup_navigation = app_popup.clone();
+
+                // Tauri passes the opener's WebView2 environment / WebKit
+                // relationship through window_features(). This preserves the
+                // popup relationship while keeping it in a normal Veloce window.
+                let popup = tauri::WebviewWindowBuilder::new(
+                    &app_popup,
+                    popup_label,
+                    WebviewUrl::External(
+                        "about:blank".parse().expect("about:blank is a valid URL"),
+                    ),
+                )
+                .window_features(features)
+                .title("Veloce — Anmeldefenster")
+                .on_navigation(move |popup_url| {
+                    if popup_url.scheme() == "about"
+                        && popup_url.as_str() == "about:blank"
+                    {
+                        return true;
+                    }
+                    if !matches!(popup_url.scheme(), "http" | "https") {
+                        return false;
+                    }
+
+                    let popup_state = app_popup_navigation.state::<AppState>();
+                    let protection = popup_state
+                        .settings
+                        .lock()
+                        .map(|settings| settings.tracking_protection)
+                        .unwrap_or(false);
+                    if protection && popup_url.host_str().is_some_and(is_tracking_host) {
+                        let _ = app_popup_navigation.emit(
+                            "veloce-native-warning",
+                            json!({
+                                "message": format!(
+                                    "Die Popup-Navigation zu '{}' wurde durch den Trackerschutz blockiert.",
+                                    popup_url.host_str().unwrap_or("unbekannter Host")
+                                )
+                            }),
+                        );
+                        return false;
+                    }
+                    true
+                })
+                .on_document_title_changed(|window, title| {
+                    let title = title.trim();
+                    if !title.is_empty() {
+                        let _ = window.set_title(&format!("{title} — Veloce"));
+                    }
+                })
+                .build();
+
+                match popup {
+                    Ok(window) => NewWindowResponse::Create { window },
+                    Err(error) => {
+                        let _ = app_popup.emit(
+                            "veloce-native-error",
+                            format!(
+                                "Das Popup von {requested_site} konnte nicht geöffnet werden: {error}"
+                            ),
+                        );
+                        NewWindowResponse::Deny
+                    }
+                }
             })
             .on_page_load(move |_webview, payload| {
                 if payload.event() == PageLoadEvent::Started {
