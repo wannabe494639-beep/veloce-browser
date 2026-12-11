@@ -427,7 +427,7 @@ export default function App() {
     }
   }, [report, showToast]);
 
-  const showPanel = useCallback(async (next: Panel) => {
+  const showPanel = useCallback(async (next: Panel, section: (typeof SETTING_SECTIONS)[number][0] = "general") => {
     if (!next) {
       setPanel(null);
       return;
@@ -436,7 +436,7 @@ export default function App() {
     void (async () => {
       try {
         if (next === "settings") {
-          setSettingsSection("general");
+          setSettingsSection(section);
           setSettings(await invoke<SettingsData>("get_settings"));
         }
       } catch (reason) {
@@ -729,10 +729,7 @@ export default function App() {
       {panel === "more" && <section className="floating-panel more-panel"><div className="panel-title"><span>VELOCE</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
         <button type="button" onClick={() => { const tab = activeTab; if (tab) void invoke<boolean>("toggle_pin", { id: tab.id }).then((pinned) => setTabs((current) => current.map((item) => item.id === tab.id ? { ...item, pinned } : item))).catch((reason) => report(String(reason))); }}><Bookmark size={16}/>{activeTab?.pinned ? "Tab lösen" : "Tab anheften"}</button>
         <button type="button" onClick={() => void showPanel("settings")}><Settings2 size={16}/>Einstellungen</button>
-        {IS_WINDOWS_RUNTIME && <button type="button" onClick={() => {
-          setSettingsSection("updates");
-          void showPanel("settings");
-        }}><RefreshCw size={16}/>Updates{updates.result.kind === "available" && <span className="shortcut-hint">Verfügbar</span>}</button>}
+        {IS_WINDOWS_RUNTIME && <button type="button" onClick={() => void showPanel("settings", "updates")}><RefreshCw size={16}/>Updates{updates.result.kind === "available" && <span className="shortcut-hint">Verfügbar</span>}</button>}
         <button type="button" onClick={() => void showPanel("downloads")}><Download size={16}/>Downloads</button>
         {IS_ANDROID_RUNTIME && activeTab && <button type="button" onClick={() => void invoke("share_page", { url: activeTab.url, title: activeTab.title || "Veloce" }).then(() => showPanel(null)).catch((reason) => report(`Teilen-Menü konnte nicht geöffnet werden: ${String(reason)}`))}><Share2 size={16}/>Seite teilen</button>}
         <button type="button" onClick={() => void showPanel("bookmarks")}><Bookmark size={16}/>Lesezeichen</button>
