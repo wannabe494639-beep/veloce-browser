@@ -17,6 +17,9 @@ use tauri::{
 };
 use url::Url;
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod windows_update;
+
 #[cfg(target_os = "android")]
 use tauri_plugin_android_tabs::{AndroidTabConfig, AndroidTabsExt, LayoutConfig};
 
@@ -82,166 +85,6 @@ const MEDIA_ACTIVITY_SCRIPT: &str = r#"(() => {
 const YOUTUBE_FILL_STYLE_ID: &str = "veloce-youtube-video-fill";
 const YOUTUBE_FILL_CSS: &str = "#movie_player .html5-video-container{width:100%!important;height:100%!important;overflow:hidden!important}#movie_player video.html5-main-video{width:100%!important;height:100%!important;object-fit:cover!important}";
 const YOUTUBE_INTERRUPTION_STYLE_ID: &str = "veloce-youtube-interruption-notice";
-const YOUTUBE_PLAYBACK_DIAGNOSTICS_SCRIPT: &str = r#"(() => {
-  if (!/(^|\.)youtube\.com$/i.test(location.hostname)) return;
-  if (window.__veloceYoutubeDiagnosticsInstalled) return;
-  window.__veloceYoutubeDiagnosticsInstalled = true;
-  let sequence = 0;
-  let queued = [];
-  let active = null;
-  let resourceObserver = null;
-  let resourceObserverTimer = 0;
-  const attached = new WeakSet();
-  const allowedPhases = new Set(['page-start', 'dom-content-loaded', 'window-load', 'video-click', 'player-request', 'metadata', 'canplay', 'first-frame', 'buffer-wait', 'buffer-resume', 'slow-resource']);
-  const isVideoPage = () => {
-    const url = new URL(location.href);
-    return (url.pathname === '/watch' && url.searchParams.has('v')) || /^\/(shorts|live|embed)\//.test(url.pathname);
-  };
-  const stopResourceObserver = () => {
-    if (resourceObserver) { resourceObserver.disconnect(); resourceObserver = null; }
-    if (resourceObserverTimer) { window.clearTimeout(resourceObserverTimer); resourceObserverTimer = 0; }
-  };
-  const startResourceObserver = () => {
-    if (resourceObserver || typeof PerformanceObserver !== 'function') return;
-    try {
-      resourceObserver = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-          if (!active || active.slowResources >= 5 || entry.duration < 800 || entry.startTime < active.startedAt) continue;
-          let host = '';
-          try { host = new URL(entry.name).hostname.toLowerCase(); } catch (_) { continue; }
-          const resourceHost = host.endsWith('.googlevideo.com') || host === 'googlevideo.com' ? 'googlevideo.com'
-            : host === 'youtubei.googleapis.com' ? host
-            : host.endsWith('.ytimg.com') || host === 'ytimg.com' ? 'ytimg.com'
-            : host.endsWith('.youtube.com') || host === 'youtube.com' ? 'youtube.com' : '';
-          if (!resourceHost) continue;
-          active.slowResources += 1;
-          const status = typeof entry.responseStatus === 'number' && entry.responseStatus > 0 ? entry.responseStatus : null;
-          report('slow-resource', {
-            resourceHost,
-            resourceType: String(entry.initiatorType || 'resource').slice(0, 24),
-            resourceDurationMs: Math.round(entry.duration),
-            responseStatus: status,
-            transferBytes: Math.max(0, Math.round(entry.transferSize || 0)),
-          });
-        }
-      });
-      // Only inspect resources started after the video click; replaying the page's full buffered timing history adds avoidable work here.
-      resourceObserver.observe({ type: 'resource', buffered: false });
-      // Do not keep a resource observer running indefinitely if playback never starts.
-      resourceObserverTimer = window.setTimeout(stopResourceObserver, 30000);
-    } catch (_) { stopResourceObserver(); }
-  };
-  const post = (message) => {
-    try {
-      const bridge = window.chrome && window.chrome.webview;
-      if (bridge && typeof bridge.postMessage === 'function') bridge.postMessage(message);
-      else if (queued.length < 24) queued.push(message);
-    } catch (_) {}
-  };
-  window.__veloceFlushYoutubeDiagnostics = () => {
-    const bridge = window.chrome && window.chrome.webview;
-    if (!bridge || typeof bridge.postMessage !== 'function') return;
-    const pending = queued;
-    queued = [];
-    for (const message of pending) post(message);
-  };
-  const begin = (source) => {
-    stopResourceObserver();
-    active = { id: `${Math.floor(performance.timeOrigin)}-${++sequence}`, source, startedAt: performance.now(), playerRequested: false, frameReported: false, stallStartedAt: null, slowResources: 0 };
-    if (source === 'click' || isVideoPage()) startResourceObserver();
-    return active;
-  };
-  const report = (phase, details = {}) => {
-    if (!allowedPhases.has(phase)) return;
-    if (!active) begin('page');
-    post({
-      type: 'veloce-youtube-metric',
-      attemptId: active.id,
-      source: active.source,
-      phase,
-      elapsedMs: Math.max(0, Math.round(performance.now() - active.startedAt)),
-      ...details,
-    });
-  };
-  let lastReportedLocation = '';
-  const reportLocation = () => {
-    const current = location.href;
-    if (current === lastReportedLocation) return;
-    lastReportedLocation = current;
-    post({ type: 'veloce-youtube-location', url: current });
-  };
-  begin('page');
-  report('page-start');
-  reportLocation();
-  document.addEventListener('DOMContentLoaded', () => report('dom-content-loaded'), { once: true });
-  window.addEventListener('load', () => report('window-load'), { once: true });
-  document.addEventListener('click', (event) => {
-    const anchor = event.target && event.target.closest ? event.target.closest('a[href]') : null;
-    if (!anchor) return;
-    try {
-      const target = new URL(anchor.href, location.href);
-      if (target.hostname !== location.hostname) return;
-      const isVideo = (target.pathname === '/watch' && target.searchParams.has('v')) || target.pathname.startsWith('/shorts/');
-      if (!isVideo) return;
-      begin('click');
-      report('video-click');
-      window.setTimeout(scanVideos, 0);
-    } catch (_) {}
-  }, true);
-  const attachVideo = (video) => {
-    if (!(video instanceof HTMLVideoElement) || attached.has(video)) return;
-    attached.add(video);
-    video.addEventListener('loadstart', () => {
-      if (!active || performance.now() - active.startedAt > 120000) begin('page');
-      if (!active.playerRequested) {
-        active.playerRequested = true;
-        report('player-request');
-      }
-    });
-    video.addEventListener('loadedmetadata', () => report('metadata'));
-    video.addEventListener('canplay', () => report('canplay'));
-    video.addEventListener('playing', () => {
-      if (active.frameReported) {
-        if (active.stallStartedAt !== null) {
-          report('buffer-resume', { stallMs: Math.max(0, Math.round(performance.now() - active.stallStartedAt)) });
-          active.stallStartedAt = null;
-        }
-        return;
-      }
-      active.frameReported = true;
-      const frameAttemptId = active.id;
-      if (typeof video.requestVideoFrameCallback === 'function') {
-        video.requestVideoFrameCallback(() => {
-          if (active && active.id === frameAttemptId) {
-            report('first-frame');
-            stopResourceObserver();
-          }
-        });
-      } else {
-        report('first-frame');
-        stopResourceObserver();
-      }
-    });
-    video.addEventListener('waiting', () => {
-      active.stallStartedAt = performance.now();
-      report('buffer-wait');
-    });
-  };
-  const scanVideos = () => {
-    document.querySelectorAll('video').forEach(attachVideo);
-  };
-  document.addEventListener('DOMContentLoaded', scanVideos, { once: true });
-  const handleYouTubeNavigation = () => window.setTimeout(() => {
-    scanVideos();
-    reportLocation();
-    if (isVideoPage() && (!active || active.source !== 'click' || performance.now() - active.startedAt > 120000)) begin('page');
-    else if (!isVideoPage()) stopResourceObserver();
-  }, 0);
-  for (const eventName of ['yt-navigate-finish', 'yt-page-data-updated']) {
-    window.addEventListener(eventName, handleYouTubeNavigation);
-  }
-  window.addEventListener('popstate', handleYouTubeNavigation);
-})()"#;
 const TRACKING_DOMAINS: &[&str] = &[
     "adservice.google.com",
     "doubleclick.net",
@@ -326,6 +169,7 @@ struct BrowserSettings {
     tracking_protection: bool,
     sleep_after_minutes: u8,
     gaming_mode: bool,
+    auto_check_updates: bool,
     reduce_motion: bool,
     performance_profile: String,
     memory_saver: bool,
@@ -360,6 +204,7 @@ impl Default for BrowserSettings {
             tracking_protection: true,
             sleep_after_minutes: 3,
             gaming_mode: false,
+            auto_check_updates: false,
             reduce_motion: true,
             performance_profile: "balanced".into(),
             memory_saver: true,
@@ -1266,13 +1111,10 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &PathBuf) -> Option<T> {
 }
 
 fn write_json<T: Serialize>(path: &PathBuf, value: &T) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
-    let temporary = path.with_extension("json.pending");
-    fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|error| error.to_string())?;
-    }
-    fs::rename(temporary, path).map_err(|error| error.to_string())
+    let parent = path.parent().ok_or("Das Ziel hat keinen übergeordneten Ordner.")?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+    serde_json::to_writer_pretty(temporary.as_file_mut(), value).map_err(|error| error.to_string())?;
+    temporary.persist(path).map(|_| ()).map_err(|error| error.to_string())
 }
 
 fn capture_window_geometry(
@@ -1486,6 +1328,12 @@ fn schedule_window_geometry_save(app: AppHandle<Wry>, state: AppState) {
 }
 
 fn persist_session(app: &AppHandle<Wry>, state: &AppState) {
+    if let Err(error) = save_session(app, state) {
+        eprintln!("Sitzung konnte nicht gespeichert werden: {error}");
+    }
+}
+
+fn save_session(app: &AppHandle<Wry>, state: &AppState) -> Result<(), String> {
     let mut tabs = state
         .tabs
         .lock()
@@ -1505,12 +1353,8 @@ fn persist_session(app: &AppHandle<Wry>, state: &AppState) {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .clone();
-    if let Ok(dir) = app_dir(app) {
-        if let Err(error) = write_json(&dir.join("session.json"), &SavedSession { tabs, active_id })
-        {
-            eprintln!("Sitzung konnte nicht gespeichert werden: {error}");
-        }
-    }
+    let path = app_dir(app)?.join("session.json");
+    write_json(&path, &SavedSession { tabs, active_id })
 }
 
 fn persist_downloads(app: &AppHandle<Wry>, state: &AppState) {
@@ -3278,7 +3122,7 @@ fn youtube_settings_script(
         "{}; {}; {}; {}",
         youtube_fill_script(video_fill),
         youtube_interruption_notice_script(hide_interruptions),
-        YOUTUBE_PLAYBACK_DIAGNOSTICS_SCRIPT,
+        if cfg!(windows) { include_str!("youtube-diagnostics.js") } else { "" },
         playback_script(resume_video)
     )
 }
@@ -3522,8 +3366,8 @@ fn register_youtube_diagnostics(
                     };
                     let allowed = [
                         "page-start", "dom-content-loaded", "window-load", "video-click",
-                        "player-request", "metadata", "canplay", "first-frame",
-                        "buffer-wait", "buffer-resume", "slow-resource",
+                        "video-route", "media-load-start", "metadata", "canplay", "playing",
+                        "first-frame", "buffer-wait", "media-error", "slow-resource",
                     ];
                     if !allowed.contains(&phase) {
                         return Ok(());
@@ -3535,11 +3379,15 @@ fn register_youtube_diagnostics(
                     else {
                         return Ok(());
                     };
-                    let attempt_id = value
+                    let Some(attempt_id) = value
                         .get("attemptId")
                         .and_then(serde_json::Value::as_str)
-                        .filter(|value| !value.is_empty() && value.len() <= 80)
-                        .unwrap_or("unknown");
+                        .filter(|value| value.len() <= 32 && value.split_once('-').is_some_and(|(document, attempt)| {
+                            document.parse::<u64>().is_ok() && attempt.parse::<u32>().is_ok()
+                        }))
+                    else {
+                        return Ok(());
+                    };
                     let source_kind = match value
                         .get("source")
                         .and_then(serde_json::Value::as_str)
@@ -3563,7 +3411,7 @@ fn register_youtube_diagnostics(
                         let resource_type = value
                             .get("resourceType")
                             .and_then(serde_json::Value::as_str)
-                            .filter(|kind| kind.len() <= 24)
+                            .filter(|kind| ["fetch", "xmlhttprequest", "script", "link", "img", "video", "audio", "other", "beacon"].contains(kind))
                             .unwrap_or("resource");
                         let duration = value
                             .get("resourceDurationMs")
@@ -3574,23 +3422,24 @@ fn register_youtube_diagnostics(
                             .get("responseStatus")
                             .and_then(serde_json::Value::as_u64)
                             .filter(|value| (100..=599).contains(value));
-                        let transfer_bytes = value
-                            .get("transferBytes")
-                            .and_then(serde_json::Value::as_u64)
-                            .filter(|value| *value <= 1_000_000_000)
-                            .unwrap_or(0);
+                        let path = value.get("resourcePath").and_then(serde_json::Value::as_str)
+                            .filter(|path| ["asset", "other", "/videoplayback", "/s/player/*", "/youtubei/v1/player", "/youtubei/v1/next", "/youtubei/v1/browse", "/youtubei/v1/search"].contains(path))
+                            .unwrap_or("other");
                         payload["resourceHost"] = json!(resource_host);
                         payload["resourceType"] = json!(resource_type);
                         payload["resourceDurationMs"] = json!(duration);
                         payload["responseStatus"] = json!(status);
-                        payload["transferBytes"] = json!(transfer_bytes);
+                        payload["resourcePath"] = json!(path);
                     }
-                    if phase == "buffer-resume" {
-                        payload["stallMs"] = json!(value
-                            .get("stallMs")
-                            .and_then(serde_json::Value::as_u64)
-                            .filter(|value| *value <= 3_600_000)
-                            .unwrap_or(0));
+                    if phase == "first-frame" {
+                        for key in ["frameWidth", "frameHeight"] {
+                            payload[key] = json!(value.get(key).and_then(serde_json::Value::as_u64)
+                                .filter(|size| (1..=16_384).contains(size)));
+                        }
+                    }
+                    if phase == "media-error" {
+                        payload["mediaError"] = json!(value.get("mediaError")
+                            .and_then(serde_json::Value::as_u64).filter(|code| (1..=4).contains(code)));
                     }
                     let _ = callback_app.emit("veloce-youtube-metric", payload);
                     Ok(())
@@ -4078,19 +3927,12 @@ fn activate_view(app: &AppHandle<Wry>, state: &AppState, id: &str) -> Result<(),
 #[tauri::command]
 fn restore_session(app: AppHandle<Wry>, state: State<'_, AppState>) -> SavedSession {
     let directory = app_dir(&app).ok();
-    let mut saved_settings = directory
-        .as_ref()
-        .and_then(|dir| read_json::<BrowserSettings>(&dir.join("settings.json")))
-        .unwrap_or_default();
-    saved_settings.hardware_acceleration = true;
-    if let Some(dir) = directory.as_ref() {
-        let _ = write_json(&dir.join("settings.json"), &saved_settings);
-    }
-    *state
+    let restore = state
         .settings
         .lock()
-        .unwrap_or_else(|error| error.into_inner()) = saved_settings.clone();
-    let saved = if saved_settings.restore_session {
+        .unwrap_or_else(|error| error.into_inner())
+        .restore_session;
+    let saved = if restore {
         directory.and_then(|dir| read_json::<SavedSession>(&dir.join("session.json")))
     } else {
         None
@@ -4924,19 +4766,81 @@ async fn set_view_visible(
     run_blocking(move || set_view_visible_blocking(app, state, visible)).await
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    version: String,
+    size: u64,
+}
+
 #[tauri::command]
-fn get_settings(app: AppHandle<Wry>, state: State<'_, AppState>) -> BrowserSettings {
-    if let Ok(dir) = app_dir(&app) {
-        if let Some(mut settings) = read_json::<BrowserSettings>(&dir.join("settings.json")) {
-            settings.hardware_acceleration = true;
-            let _ = write_json(&dir.join("settings.json"), &settings);
-            *state
-                .settings
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()) = settings.clone();
-            return settings;
-        }
+async fn check_application_update(
+    webview: Webview<Wry>,
+    state: State<'_, AppState>,
+    automatic: bool,
+) -> Result<Option<UpdateInfo>, String> {
+    if webview.label() != "main" {
+        return Err("Updates können nur in den Veloce-Einstellungen geprüft werden.".into());
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let state = state.inner().clone();
+        run_blocking(move || {
+            let _job = windows_update::lock_job()?;
+            if automatic {
+                let settings = state.settings.lock().map_err(|_| "Einstellungen nicht verfügbar.")?;
+                if !settings.auto_check_updates || settings.gaming_mode {
+                    return Ok(None);
+                }
+            }
+            Ok(windows_update::check()?.map(|update| update.info))
+        }).await
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (state, automatic);
+        Err("Diese Updatesuche ist für Windows x64 verfügbar.".into())
+    }
+}
+
+#[tauri::command]
+async fn install_application_update(
+    app: AppHandle<Wry>,
+    webview: Webview<Wry>,
+    state: State<'_, AppState>,
+    version: String,
+) -> Result<(), String> {
+    if webview.label() != "main" {
+        return Err("Updates können nur in den Veloce-Einstellungen installiert werden.".into());
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let state = state.inner().clone();
+        run_blocking(move || {
+            let _job = windows_update::lock_job()?;
+            let update = windows_update::check()?
+                .filter(|update| update.info.version == version)
+                .ok_or("Das verfügbare Release hat sich geändert. Suche erneut nach Updates.")?;
+            let installer = windows_update::download(&update)?;
+            let _native = lock_native_ops(&state)?;
+            let window = app.get_window("main").ok_or("Das Veloce-Fenster ist bereits geschlossen.")?;
+            save_session(&app, &state)
+                .map_err(|error| format!("Die Sitzung konnte vor dem Update nicht gespeichert werden: {error}"))?;
+            windows_update::launch(installer)?;
+            window.close().map_err(|_| {
+                "Das Setup wurde geöffnet. Schließe vor der Installation das Veloce-Fenster.".into()
+            })
+        }).await
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (app, state, version);
+        Err("Diese Installation ist für Windows x64 verfügbar.".into())
+    }
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> BrowserSettings {
     state
         .settings
         .lock()
@@ -5298,6 +5202,10 @@ pub fn run() {
         .setup(|app| {
             let state = app.state::<AppState>().inner().clone();
             if let Ok(dir) = app_dir(&app.handle()) {
+                if let Some(mut settings) = read_json::<BrowserSettings>(&dir.join("settings.json")) {
+                    settings.hardware_acceleration = true;
+                    *state.settings.lock().unwrap_or_else(|error| error.into_inner()) = settings;
+                }
                 if let Some(downloads) =
                     read_json::<Vec<DownloadEntry>>(&dir.join("downloads.json"))
                 {
@@ -5356,6 +5264,8 @@ pub fn run() {
             set_view_visible,
             get_memory_snapshot,
             get_settings,
+            check_application_update,
+            install_application_update,
             save_settings,
             set_panel_overlay,
             register_default_browser,
@@ -5384,6 +5294,30 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_profile_serialization_keeps_the_existing_file() {
+        struct InvalidProfile;
+        impl Serialize for InvalidProfile {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("serialization failure"))
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write_json(&path, &json!({"searchEngine": "brave"})).unwrap();
+        assert!(write_json(&path, &InvalidProfile).is_err());
+        assert_eq!(
+            read_json::<serde_json::Value>(&path),
+            Some(json!({"searchEngine": "brave"}))
+        );
+        write_json(&path, &json!({"searchEngine": "google"})).unwrap();
+        assert_eq!(
+            read_json::<serde_json::Value>(&path),
+            Some(json!({"searchEngine": "google"}))
+        );
+    }
 
     #[test]
     fn address_and_search_are_normalized() {

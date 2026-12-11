@@ -182,21 +182,25 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .memory-process { display: flex; justify-content: space-between; gap: 9px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.035); color: #8f919c; font-size: 8px; }
 .youtube-diagnostics { display: grid; gap: 8px; margin: 12px; padding: 11px; border: 1px solid rgba(85,214,190,.16); border-radius: 10px; background: rgba(85,214,190,.035); }
 .youtube-diagnostics-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.youtube-diagnostics-heading strong { color: #dfeeea; font-size: 9.5px; }
-.youtube-diagnostics-heading button { padding: 4px 7px; border: 1px solid rgba(255,255,255,.09); border-radius: 6px; color: #aeb9b7; background: rgba(255,255,255,.035); font-size: 8px; cursor: pointer; }
+.youtube-diagnostics-heading strong { color: #dfeeea; font-size: 12px; }
+.youtube-diagnostics-heading button { padding: 5px 9px; border: 1px solid rgba(255,255,255,.12); border-radius: 6px; color: #c1ccca; background: rgba(255,255,255,.035); font-size: 11px; cursor: pointer; }
 .youtube-diagnostics-heading button:disabled { opacity: .45; cursor: default; }
-.youtube-diagnostics > p { margin: 0; color: #8f9b99; font-size: 8.5px; line-height: 1.5; }
+.youtube-diagnostics > p { margin: 0; color: #a6b0ae; font-size: 11px; line-height: 1.5; }
 .youtube-stage-summary { display: grid; gap: 3px; padding: 7px 8px; border: 1px solid rgba(85,214,190,.12); border-radius: 7px; background: rgba(0,0,0,.12); }
-.youtube-stage-summary > div { display: flex; justify-content: space-between; gap: 8px; color: #9daaa7; font-size: 8px; }
+.youtube-stage-summary > div { display: flex; justify-content: space-between; gap: 8px; color: #b7c3c0; font-size: 11px; }
 .youtube-stage-summary > div:first-child { padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,.06); color: #d2e1dc; }
 .youtube-stage-summary strong { color: #a8d8ca; font-weight: 550; text-align: right; }
 .youtube-metric-list { display: grid; gap: 1px; max-height: 210px; overflow: auto; }
 .youtube-metric-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.045); }
-.youtube-metric-row > span { display: flex; flex-direction: column; gap: 3px; color: #c8d4d1; font-size: 8.5px; }
-.youtube-metric-row small { color: #7f8c89; font-size: 7.5px; }
-.youtube-metric-row > strong { max-width: 58%; color: #a8d8ca; font-size: 8px; font-weight: 550; text-align: right; overflow-wrap: anywhere; }
-.youtube-metrics-empty { padding: 7px 0 2px; color: #818c89; font-size: 8.5px; line-height: 1.5; }
+.youtube-metric-row > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; color: #c8d4d1; font-size: 11px; overflow-wrap: anywhere; }
+.youtube-metric-row small { color: #a6b0ae; font-size: 10px; }
+.youtube-metric-row > strong { max-width: 48%; color: #a8d8ca; font-size: 11px; font-weight: 550; text-align: right; overflow-wrap: anywhere; }
+.youtube-metrics-empty { padding: 7px 0 2px; color: #a6b0ae; font-size: 11px; line-height: 1.5; }
 .settings-panel h2 { margin: 15px 16px 7px; color: #f0f0f4; font-family: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; font-size: 18px; letter-spacing: -.02em; }
+.update-card { display: grid; gap: 10px; margin: 12px 16px; padding: 14px; border: 1px solid rgba(255,255,255,.10); border-radius: 10px; color: #d3d5de; font-size: 12px; }
+.update-card small { color: #a7aab8; line-height: 1.5; }
+.update-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.update-actions .extension-check { margin: 0; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 57px; padding: 10px 16px; border-top: 1px solid rgba(255,255,255,.055); cursor: pointer; }
 .setting-row > span { display: flex; flex: 1; flex-direction: column; gap: 4px; }
 .setting-row strong { color: #e5e5eb; font-size: 11px; font-weight: 600; }

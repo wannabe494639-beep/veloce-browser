@@ -1,3 +1,9 @@
+## 0.1.13 — 2026-12-12
+
+- Windows can check GitHub for updates manually or once per launch when enabled. Setup downloads and installation require a click.
+- The updater checks the installer against GitHub's SHA-256 digest and saves the open session before starting setup.
+- YouTube diagnostics show player events and the first frame separately. No playback performance improvement has been confirmed.
+
 ## 0.1.10 — 2026-12-04
 
 - Fix Fedora 45 release validation by using Fedora's actual `gstreamer1` package for the `gst-inspect-1.0` diagnostic.

@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useWindowsUpdates } from "./updates";
 import {
   ArrowLeft, ArrowRight, AudioLines, Bookmark, Check,
   Compass, Download, ExternalLink, Globe2, Home, LockKeyhole,
@@ -19,6 +20,7 @@ type SettingsData = {
   trackingProtection: boolean;
   sleepAfterMinutes: number;
   gamingMode: boolean;
+  autoCheckUpdates: boolean;
   reduceMotion: boolean;
   performanceProfile: "balanced" | "memory_saver" | "smooth_video" | "gaming" | "custom";
   memorySaver: boolean;
@@ -55,26 +57,29 @@ type MemorySnapshot = {
 };
 type YoutubeMetric = {
   id: string; attemptId: string; source: "click" | "page"; phase: string; elapsedMs: number;
-  resourceHost?: string; resourceType?: string; resourceDurationMs?: number;
-  responseStatus?: number | null; transferBytes?: number; stallMs?: number;
+  resourceHost?: string; resourcePath?: string; resourceType?: string; resourceDurationMs?: number;
+  responseStatus?: number | null; mediaError?: number; frameWidth?: number; frameHeight?: number;
 };
 type AndroidPageState = { id: string; url: string; title: string; loading: boolean; error?: string };
 type AndroidDownloadEvent = { id: string; fileName: string; path: string; startedAtMs: number; status: DownloadEntry["status"] };
 
 const IS_ANDROID_RUNTIME = /Android/i.test(navigator.userAgent);
+const IS_WINDOWS_RUNTIME = /Windows/i.test(navigator.userAgent);
 
 const YOUTUBE_METRIC_LABELS: Record<string, string> = {
   "page-start": "YouTube-Dokument gestartet",
   "dom-content-loaded": "Dokument-Grundgerüst bereit",
   "window-load": "Dokumentressourcen geladen",
   "video-click": "Video angeklickt",
-  "player-request": "Videoplayer fordert Medien an",
+  "video-route": "Videoseite geöffnet",
+  "media-load-start": "Medienelement beginnt zu laden",
   metadata: "Videometadaten bereit",
   canplay: "Player kann Wiedergabe starten",
-  "first-frame": "Erstes Videobild dargestellt",
+  playing: "Wiedergabe gestartet",
+  "first-frame": "Erstes Bild zur Darstellung übergeben",
   "buffer-wait": "Player wartet auf Videodaten",
-  "buffer-resume": "Pufferung fortgesetzt",
-  "slow-resource": "Langsame YouTube-Ressource",
+  "media-error": "Fehler im Medienelement",
+  "slow-resource": "Langsame oder fehlgeschlagene Anfrage",
 };
 
 const START = "veloce://start";
@@ -86,7 +91,7 @@ const DEFAULT_SHORTCUTS: QuickShortcut[] = [
 ];
 const DEFAULT_SETTINGS: SettingsData = {
   searchEngine: "duckduckgo", addressBarPosition: "top", trackingProtection: true,
-  sleepAfterMinutes: 3, gamingMode: false, reduceMotion: true,
+  sleepAfterMinutes: 3, gamingMode: false, autoCheckUpdates: false, reduceMotion: true,
   performanceProfile: "balanced", memorySaver: true,
   hardwareAcceleration: true, restoreSession: true, passwordAutosave: true,
   resumeVideoPlayback: true,
@@ -98,6 +103,7 @@ const SETTING_SECTIONS = [
   ["general", "Allgemein"], ["appearance", "Aussehen"], ["tabs", "Tabs"],
   ["privacy", "Datenschutz"], ["performance", "Leistung"],
   ["video", "Video & Medien"], ["extensions", "Erweiterungen"],
+  ["updates", "Updates"],
 ] as const;
 
 const PROFILE_SETTINGS: Record<Exclude<SettingsData["performanceProfile"], "custom">, Partial<SettingsData>> = {
@@ -148,26 +154,27 @@ export default function App() {
   const [memorySnapshot, setMemorySnapshot] = useState<MemorySnapshot | null>(null);
   const [measuringMemory, setMeasuringMemory] = useState(false);
   const [youtubeMetrics, setYoutubeMetrics] = useState<YoutubeMetric[]>([]);
+  const activeYoutubeMetrics = useMemo(
+    () => youtubeMetrics.filter((metric) => metric.id === activeId),
+    [youtubeMetrics, activeId],
+  );
   const youtubeAttemptSummary = useMemo(() => {
-    const click = youtubeMetrics.find((metric) => metric.phase === "video-click");
-    if (!click) return null;
-    const attempt = youtubeMetrics.filter((metric) => metric.attemptId === click.attemptId && metric.source === "click");
-    const elapsed = (phase: string) => attempt.find((metric) => metric.phase === phase)?.elapsedMs;
-    const segment = (label: string, start: string, end: string) => {
-      const from = elapsed(start);
-      const to = elapsed(end);
-      return { label, ms: from === undefined || to === undefined ? null : Math.max(0, to - from) };
-    };
+    const newest = activeYoutubeMetrics.reduce<YoutubeMetric | undefined>((latest, metric) => {
+      if (!latest) return metric;
+      const [document, sequence] = metric.attemptId.split("-").map(Number);
+      const [lastDocument, lastSequence] = latest.attemptId.split("-").map(Number);
+      return document > lastDocument || (document === lastDocument && sequence > lastSequence) ? metric : latest;
+    }, undefined);
+    if (!newest) return null;
+    const attempt = activeYoutubeMetrics.filter((metric) => metric.attemptId === newest.attemptId);
+    const frame = attempt.find((metric) => metric.phase === "first-frame");
     return {
-      totalMs: elapsed("first-frame"),
-      segments: [
-        segment("Klick → Player-Anfrage", "video-click", "player-request"),
-        segment("Player → Metadaten", "player-request", "metadata"),
-        segment("Metadaten → startbereit", "metadata", "canplay"),
-        segment("Startbereit → erstes Bild", "canplay", "first-frame"),
-      ],
+      from: newest.source === "click" ? "Ab Videoklick" : "Ab Dokumentstart oder Seitenwechsel",
+      frame,
+      stages: ["dom-content-loaded", "video-route", "media-load-start", "metadata", "canplay", "playing"]
+        .flatMap((phase) => attempt.find((metric) => metric.phase === phase) ?? []),
     };
-  }, [youtubeMetrics]);
+  }, [activeYoutubeMetrics]);
   const [extensionFolder, setExtensionFolder] = useState("");
   const [extensionPreview, setExtensionPreview] = useState<ExtensionManifestPreview | null>(null);
   const [installingExtension, setInstallingExtension] = useState(false);
@@ -191,6 +198,12 @@ export default function App() {
       toastTimer.current = null;
     }, 1800);
   }, []);
+
+  const updates = useWindowsUpdates(
+    IS_WINDOWS_RUNTIME, settings.autoCheckUpdates, settings.gamingMode || videoFullscreen, showToast,
+  );
+  const updateBusy = updates.result.kind === "checking" || updates.result.kind === "installing"
+    || updates.result.kind === "launched";
 
   const geometry = useCallback(() => ({
     width: window.innerWidth,
@@ -716,6 +729,10 @@ export default function App() {
       {panel === "more" && <section className="floating-panel more-panel"><div className="panel-title"><span>VELOCE</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
         <button type="button" onClick={() => { const tab = activeTab; if (tab) void invoke<boolean>("toggle_pin", { id: tab.id }).then((pinned) => setTabs((current) => current.map((item) => item.id === tab.id ? { ...item, pinned } : item))).catch((reason) => report(String(reason))); }}><Bookmark size={16}/>{activeTab?.pinned ? "Tab lösen" : "Tab anheften"}</button>
         <button type="button" onClick={() => void showPanel("settings")}><Settings2 size={16}/>Einstellungen</button>
+        {IS_WINDOWS_RUNTIME && <button type="button" onClick={() => {
+          setSettingsSection("updates");
+          void showPanel("settings");
+        }}><RefreshCw size={16}/>Updates{updates.result.kind === "available" && <span className="shortcut-hint">Verfügbar</span>}</button>}
         <button type="button" onClick={() => void showPanel("downloads")}><Download size={16}/>Downloads</button>
         {IS_ANDROID_RUNTIME && activeTab && <button type="button" onClick={() => void invoke("share_page", { url: activeTab.url, title: activeTab.title || "Veloce" }).then(() => showPanel(null)).catch((reason) => report(`Teilen-Menü konnte nicht geöffnet werden: ${String(reason)}`))}><Share2 size={16}/>Seite teilen</button>}
         <button type="button" onClick={() => void showPanel("bookmarks")}><Bookmark size={16}/>Lesezeichen</button>
@@ -738,9 +755,39 @@ export default function App() {
         <div className="panel-title"><span>EINSTELLUNGEN · {currentSectionLabel.toUpperCase()}</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
         <div className="settings-layout">
           <nav className="settings-nav" aria-label="Einstellungskategorien">
-            {SETTING_SECTIONS.map(([key, label]) => <button type="button" key={key} className={settingsSection === key ? "active" : ""} onClick={() => setSettingsSection(key)}>{label}</button>)}
+            {SETTING_SECTIONS.filter(([key]) => key !== "updates" || IS_WINDOWS_RUNTIME).map(([key, label]) => <button type="button" key={key} className={settingsSection === key ? "active" : ""} onClick={() => setSettingsSection(key)}>{label}</button>)}
           </nav>
           <div className="settings-content">
+            {IS_WINDOWS_RUNTIME && settingsSection === "updates" && <>
+              <h2>Updates</h2>
+              <label className="setting-row">
+                <span><strong>Automatisch nach Updates suchen</strong><small>Prüft einmal pro Start, sobald Veloce eine Minute sichtbar ist. Im Gaming-Modus und im Video-Vollbild pausiert die automatische Suche.</small></span>
+                <input type="checkbox" checked={settings.autoCheckUpdates} onChange={(event) => {
+                  void updateSettings({ ...settings, autoCheckUpdates: event.target.checked });
+                }}/>
+              </label>
+              <div className="update-card">
+                {updates.version && <strong>Installierte Version {updates.version}</strong>}
+                <div role="status" aria-live="polite">
+                  {updates.result.kind === "checking" && "Veloce prüft die GitHub-Releases …"}
+                  {updates.result.kind === "current" && "Für Windows ist keine neuere Version verfügbar."}
+                  {updates.result.kind === "available" && `Version ${updates.result.update.version} verfügbar · ${mib(updates.result.update.size)}`}
+                  {updates.result.kind === "installing" && "Setup wird heruntergeladen und geprüft …"}
+                  {updates.result.kind === "launched" && "Das geprüfte Setup wurde geöffnet."}
+                  {updates.result.kind === "error" && updates.result.message}
+                  {updates.result.kind === "idle" && "Die Suche lädt nur Releaseinformationen von GitHub."}
+                </div>
+                <div className="update-actions">
+                  <button type="button" className="extension-check" disabled={updateBusy} onClick={() => void updates.check()}>
+                    <RefreshCw size={14}/>Nach Updates suchen
+                  </button>
+                  {updates.result.kind === "available" && <button type="button" className="extension-check" onClick={() => void updates.install()}>
+                    <Download size={14}/>Herunterladen und installieren
+                  </button>}
+                </div>
+                <small>Der Download startet mit deinem Klick. Veloce speichert die Sitzung und schließt sich, sobald das geprüfte Setup startet. Öffne das Setup am besten nach dem Spielen.</small>
+              </div>
+            </>}
             {settingsSection === "general" && <>
               <h2>Allgemein</h2>
               <label className="setting-row"><span><strong>Suchmaschine</strong><small>Für Adresszeile und Startseite.</small></span><select value={settings.searchEngine} onChange={(event) => changeSettings({searchEngine:event.target.value})}><option value="duckduckgo">DuckDuckGo</option><option value="brave">Brave Search</option><option value="google">Google</option><option value="bing">Bing</option></select></label>
@@ -789,18 +836,19 @@ export default function App() {
               <label className="setting-row"><span><strong>Unterstützte Videos an der letzten Stelle fortsetzen</strong><small>Speichert Positionen anderer unterstützter Videoseiten lokal. YouTube-Positionen werden grundsätzlich nicht gespeichert; wiederhergestellte YouTube-Videotabs öffnen die Startseite.</small></span><input type="checkbox" checked={settings.resumeVideoPlayback} onChange={(event) => changeSettings({resumeVideoPlayback:event.target.checked})}/></label>
               <label className="setting-row"><span><strong>YouTube-Hinweis „Kommt es zu Unterbrechungen?“ ausblenden</strong><small>Verbirgt nur diese Hinweisblase. Werbe- und SponsorBlocker, Videoanfragen und Wiedergabe bleiben unverändert. Das Ausblenden beschleunigt den Start nicht.</small></span><input type="checkbox" checked={settings.youtubeHideInterruptions} onChange={(event) => changeSettings({youtubeHideInterruptions:event.target.checked})}/></label>
               <label className="setting-row"><span><strong>YouTube-Bild auf Playerfläche zuschneiden</strong><small>Füllt den Videobereich durch Beschnitt. Bildränder können fehlen; originale Balken bleiben möglich. Betrifft weder Qualität noch Netzwerkrequests.</small></span><input type="checkbox" checked={settings.youtubeVideoFill} onChange={(event) => changeSettings({youtubeVideoFill:event.target.checked})}/></label>
-              <div className="youtube-diagnostics">
+              {IS_WINDOWS_RUNTIME && <div className="youtube-diagnostics">
                 <div className="youtube-diagnostics-heading"><strong>YouTube-Ladezeiten</strong><button type="button" onClick={() => setYoutubeMetrics([])} disabled={!youtubeMetrics.length}>Leeren</button></div>
-                <p>Lokale Momentaufnahme: Klick bis Player, Metadaten, Startfähigkeit und erstes Videobild. Langsame Ressourcen werden nur nach Host und Typ erfasst. Keine Videotitel, Suchbegriffe oder vollständigen URLs; nichts wird übertragen oder dauerhaft gespeichert.</p>
+                <p>Die Messung gilt für den aktiven Tab und bleibt lokal im Arbeitsspeicher. Anfragen erscheinen mit gekürzter Adresse. Manche HTTP-Status und blockierte Anfragen sind nur in den Netzwerkwerkzeugen sichtbar.</p>
                 {youtubeAttemptSummary && <div className="youtube-stage-summary">
-                  <div><span>Letzter Videostart</span><strong>{youtubeAttemptSummary.totalMs === undefined ? "Erstes Bild noch nicht gemessen" : `${(youtubeAttemptSummary.totalMs / 1000).toFixed(1)} s bis zum ersten Bild`}</strong></div>
-                  {youtubeAttemptSummary.segments.map((segment) => <div key={segment.label}><span>{segment.label}</span><strong>{segment.ms === null ? "—" : `${(segment.ms / 1000).toFixed(1)} s`}</strong></div>)}
+                  <div><span>{youtubeAttemptSummary.from}</span><strong>{youtubeAttemptSummary.frame ? `${(youtubeAttemptSummary.frame.elapsedMs / 1000).toFixed(2)} s bis zum ersten Bild` : "Kein erstes Bild gemessen"}</strong></div>
+                  {youtubeAttemptSummary.stages.map((metric) => <div key={metric.phase}><span>{YOUTUBE_METRIC_LABELS[metric.phase]}</span><strong>{metric.elapsedMs} ms</strong></div>)}
+                  {youtubeAttemptSummary.frame?.frameWidth && youtubeAttemptSummary.frame.frameHeight && <div><span>Bildgröße beim Start</span><strong>{youtubeAttemptSummary.frame.frameWidth} × {youtubeAttemptSummary.frame.frameHeight}</strong></div>}
                 </div>}
-                {youtubeMetrics.length ? <div className="youtube-metric-list">{youtubeMetrics.slice(0, 12).map((metric, index) => <div className="youtube-metric-row" key={`${metric.id}-${metric.attemptId}-${metric.phase}-${index}`}>
-                  <span>{YOUTUBE_METRIC_LABELS[metric.phase] ?? metric.phase}<small>{metric.source === "click" ? "ab Videoklick" : "ab Seitenstart"}</small></span>
-                  <strong>{metric.phase === "slow-resource" ? `${metric.resourceHost ?? "Ressource"} · ${metric.resourceDurationMs ?? 0} ms${metric.responseStatus ? ` · HTTP ${metric.responseStatus}` : " · Status nicht verfügbar"}` : metric.phase === "buffer-resume" ? `${metric.stallMs ?? 0} ms Pufferpause` : `${metric.elapsedMs} ms`}</strong>
+                {activeYoutubeMetrics.length ? <div className="youtube-metric-list">{activeYoutubeMetrics.slice(0, 12).map((metric, index) => <div className="youtube-metric-row" key={`${metric.attemptId}-${metric.phase}-${index}`}>
+                  <span>{YOUTUBE_METRIC_LABELS[metric.phase] ?? metric.phase}<small>{metric.phase === "slow-resource" ? `${metric.resourceHost} · ${metric.resourcePath} · ${metric.resourceType}` : metric.source === "click" ? "ab Videoklick" : "ab Dokumentstart oder Seitenwechsel"}</small></span>
+                  <strong>{metric.phase === "slow-resource" ? `${metric.resourceDurationMs} ms · ${metric.responseStatus ? `HTTP ${metric.responseStatus}` : "HTTP-Status unbekannt"}` : metric.phase === "media-error" ? `Medienfehler ${metric.mediaError ?? "unbekannt"}` : `${metric.elapsedMs} ms`}</strong>
                 </div>)}</div> : <div className="youtube-metrics-empty">Noch keine YouTube-Messwerte. YouTube öffnen und ein Video anklicken; die Messung erscheint hier.</div>}
-              </div>
+              </div>}
               <div className="capability-note"><AudioLines size={16}/><span><strong>Website-Player steuert Qualität und Ton</strong><small>Veloce setzt keine universelle Videoauflösung, Bildrate oder Lautstärkenormalisierung durch: WebView2 und die jeweilige Website stellen dafür keine verlässliche allgemeine Steuerung bereit. YouTube-Qualität bitte im Player wählen; Änderungen hier verändern keine Videoanfragen.</small></span></div>
             </>}
             {settingsSection === "extensions" && <>

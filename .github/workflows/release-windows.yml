@@ -63,6 +63,8 @@ jobs:
           releaseBody: |
             Windows x64 installer and Linux x86_64 AppImage, Debian package, Fedora RPM, NixOS flake package and source ZIP for Veloce Browser.
 
+            Windows: Install the setup over your existing Veloce installation. In Settings → Updates you can check manually or enable one automatic check per launch. Installer downloads and installation start only after you choose them.
+
             Linux uses WebKitGTK 4.1, not Microsoft WebView2. The Debian package targets Debian/Ubuntu-family systems, the RPM targets Fedora, and the AppImage is for other distributions that provide compatible WebKitGTK 4.1 system libraries. The AppImage bundles available GStreamer media plugins but not WebKitGTK.
 
             CI installs the .deb on Ubuntu 22.04 and the RPM in Fedora 45. It also builds the NixOS wrapper against the generated AppImage. These package checks do not claim live YouTube playback on every distribution or device.
@@ -72,6 +74,49 @@ jobs:
           prerelease: false
           releaseAssetNamePattern: VeloceBrowser-Setup-x64[ext]
           args: --bundles nsis
+
+      - name: Verify that the Windows installer preserves profiles during an upgrade
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'veloce-0.1.12-setup.exe'
+          $installDir = Join-Path $env:RUNNER_TEMP 'veloce-upgrade'
+          $exe = Join-Path $installDir 'veloce-browser.exe'
+          $url = 'https://github.com/wannabe494639-beep/veloce-browser/releases/download/v0.1.12/VeloceBrowser-Setup-x64.exe'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne 'd13568b84ba928b29b9a798d7aaab2416d8f3a0e40b635b67c9d5f3eecfd261e') {
+            throw 'The reference installer has an unexpected SHA-256 digest.'
+          }
+          $previous = Start-Process -FilePath $archive -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          if ($previous.ExitCode -ne 0 -or (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.12(\.|$)') {
+            throw 'The reference version did not install.'
+          }
+          $profile = Join-Path $env:APPDATA 'com.veloce.browser'
+          $webview = Join-Path $env:LOCALAPPDATA 'com.veloce.browser'
+          New-Item -ItemType Directory -Force -Path $profile, $webview | Out-Null
+          $markers = @(
+            (Join-Path $profile 'settings.json'),
+            (Join-Path $profile 'session.json'),
+            (Join-Path $profile 'bookmarks.json'),
+            (Join-Path $webview 'upgrade-profile-marker')
+          )
+          Set-Content -LiteralPath $markers[0] -Value '{"searchEngine":"brave","restoreSession":true}'
+          Set-Content -LiteralPath $markers[1] -Value '{"tabs":[],"activeId":null}'
+          Set-Content -LiteralPath $markers[2] -Value '[{"url":"https://example.com/","title":"Upgrade fixture"}]'
+          Set-Content -LiteralPath $markers[3] -Value 'Existing WebView2 profile directory'
+          $before = $markers | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }
+          $new = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis' -Filter '*-setup.exe')
+          if ($new.Count -ne 1) { throw 'Expected one Windows setup.' }
+          $next = Start-Process -FilePath $new[0].FullName -ArgumentList @('/S', '/UPDATE', "/D=$installDir") -Wait -PassThru
+          $expected = node -p "require('./package.json').version"
+          if ($next.ExitCode -ne 0 -or (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch "^$([regex]::Escape($expected))(\.|$)") {
+            throw 'The new version did not replace the reference executable.'
+          }
+          for ($i = 0; $i -lt $markers.Count; $i++) {
+            if ((Get-FileHash -LiteralPath $markers[$i]).Hash -ne $before[$i]) {
+              throw "The installer modified an existing profile file: $($markers[$i])"
+            }
+          }
 
       - name: Create clean source archive
         run: git archive --format=zip --prefix=Veloce-Browser/ --output=VeloceBrowser-Source.zip "${{ github.sha }}"
