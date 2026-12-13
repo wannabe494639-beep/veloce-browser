@@ -26,11 +26,12 @@ use tauri_plugin_android_tabs::{AndroidTabConfig, AndroidTabsExt, LayoutConfig};
 #[cfg(windows)]
 use webview2_com::{
     BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler, CoTaskMemPWSTR,
-    ContainsFullScreenElementChangedEventHandler,
+    ClearBrowsingDataCompletedHandler, ContainsFullScreenElementChangedEventHandler,
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2BrowserExtension, ICoreWebView2Environment, ICoreWebView2Environment8,
-        ICoreWebView2Profile7, ICoreWebView2Settings4, ICoreWebView2_13, ICoreWebView2_19,
+        ICoreWebView2Profile2, ICoreWebView2Profile7, ICoreWebView2Settings4, ICoreWebView2_13, ICoreWebView2_19,
         ICoreWebView2_2, ICoreWebView2_3, ICoreWebView2_8,
+        COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
     },
     ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
@@ -1176,6 +1177,11 @@ fn restore_window_geometry(app: &AppHandle<Wry>) -> Result<(), String> {
         return Ok(());
     }
 
+    let exact_monitor = monitors.iter().find(|monitor| {
+        monitor.position().x == saved.monitor_x
+            && monitor.position().y == saved.monitor_y
+            && monitor.name() == saved.monitor_name.as_ref()
+    });
     let named_monitor = saved
         .monitor_name
         .as_ref()
@@ -1183,7 +1189,8 @@ fn restore_window_geometry(app: &AppHandle<Wry>) -> Result<(), String> {
     let overlapping_monitor = monitors
         .iter()
         .find(|monitor| window_rect_intersects_monitor(&saved, monitor));
-    let monitor = named_monitor
+    let monitor = exact_monitor
+        .or(named_monitor)
         .or(overlapping_monitor)
         .unwrap_or(&monitors[0]);
     let work_area = monitor.work_area();
@@ -1194,7 +1201,7 @@ fn restore_window_geometry(app: &AppHandle<Wry>) -> Result<(), String> {
     let width = saved.width.clamp(820, work_width);
     let height = saved.height.clamp(560, work_height);
 
-    let (mut x, mut y) = if named_monitor.is_some() {
+    let (mut x, mut y) = if exact_monitor.is_some() || named_monitor.is_some() {
         (
             monitor
                 .position()
@@ -4756,6 +4763,63 @@ async fn get_memory_snapshot(
     run_blocking(move || get_memory_snapshot_blocking(app, state)).await
 }
 
+#[cfg(windows)]
+fn clear_profile_data_blocking(app: AppHandle<Wry>, kind: String) -> Result<(), String> {
+    let data_kinds = match kind.as_str() {
+        "site" => COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE,
+        "cache" => COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
+        _ => return Err("Unbekannte Auswahl für Browserdaten.".into()),
+    };
+    let shell = app
+        .get_webview("main")
+        .ok_or("Die WebView2-Oberfläche ist noch nicht bereit.")?;
+    let (sender, receiver) = mpsc::channel::<Result<(), String>>();
+    let callback_sender = sender.clone();
+    shell.with_webview(move |platform| {
+        let result = (|| -> windows::core::Result<()> {
+            let core = unsafe { platform.controller().CoreWebView2()? };
+            let profile = unsafe { core.cast::<ICoreWebView2_13>()?.Profile()? }
+                .cast::<ICoreWebView2Profile2>()?;
+            let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
+                let _ = callback_sender.send(result.map_err(|error| error.to_string()));
+                Ok(())
+            }));
+            unsafe { profile.ClearBrowsingData(data_kinds, &handler) }
+        })();
+        if let Err(error) = result {
+            let _ = sender.send(Err(format!("WebView2 konnte Browserdaten nicht löschen: {error}")));
+        }
+    })
+    .map_err(|error| format!("WebView2-Profil konnte nicht geöffnet werden: {error}"))?;
+    receiver
+        .recv_timeout(Duration::from_secs(30))
+        .map_err(|_| "WebView2 hat das Löschen der Browserdaten nicht bestätigt.".to_string())?
+}
+
+#[tauri::command]
+async fn clear_profile_data(
+    webview: Webview<Wry>,
+    app: AppHandle<Wry>,
+    state: State<'_, AppState>,
+    kind: String,
+) -> Result<(), String> {
+    if webview.label() != "main" {
+        return Err("Browserdaten können nur in den Veloce-Einstellungen gelöscht werden.".into());
+    }
+    let state = state.inner().clone();
+    run_blocking(move || {
+        let _native = lock_native_ops(&state)?;
+        #[cfg(windows)]
+        return clear_profile_data_blocking(app, kind);
+        #[cfg(not(windows))]
+        {
+            let _ = (app, kind);
+            Err("Diese Browserdaten-Aktion ist derzeit nur unter Windows verfügbar.".into())
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 async fn set_view_visible(
     app: AppHandle<Wry>,
@@ -5263,6 +5327,7 @@ pub fn run() {
             set_content_fullscreen,
             set_view_visible,
             get_memory_snapshot,
+            clear_profile_data,
             get_settings,
             check_application_update,
             install_application_update,

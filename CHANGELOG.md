@@ -1,3 +1,10 @@
+## 0.1.14 — 2026-12-13
+
+- Match a saved window to its exact monitor coordinates before falling back to its display name. This avoids choosing the wrong screen when monitors have the same name.
+- Keep the selected performance profile when changing unrelated privacy and general settings.
+- Add explicit Windows WebView2 actions to clear all-site cookies and website storage or only disk cache. Both require confirmation; bookmarks, Veloce settings and saved passwords are outside these WebView2 data kinds.
+- No YouTube request, ad blocker, SponsorBlock or video pipeline changes are included. Faster playback has not been measured or claimed.
+
 ## 0.1.13 — 2026-12-12
 
 - Windows can check GitHub for updates manually or once per launch when enabled. Setup downloads and installation require a click.

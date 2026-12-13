@@ -153,6 +153,7 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<(typeof SETTING_SECTIONS)[number][0]>("general");
   const [memorySnapshot, setMemorySnapshot] = useState<MemorySnapshot | null>(null);
   const [measuringMemory, setMeasuringMemory] = useState(false);
+  const [clearingProfileData, setClearingProfileData] = useState<"site" | "cache" | null>(null);
   const [youtubeMetrics, setYoutubeMetrics] = useState<YoutubeMetric[]>([]);
   const activeYoutubeMetrics = useMemo(
     () => youtubeMetrics.filter((metric) => metric.id === activeId),
@@ -289,8 +290,11 @@ export default function App() {
   }, [report, showToast]);
 
   const changeSettings = useCallback((patch: Partial<SettingsData>) => {
-    const profileOnly = Object.keys(patch).length === 1 && "performanceProfile" in patch;
-    void updateSettings({ ...settings, ...patch, ...(!profileOnly ? { performanceProfile: "custom" as const } : {}) });
+    const changesPerformanceProfile = "memorySaver" in patch || "sleepAfterMinutes" in patch
+      || "gamingMode" in patch || "reduceMotion" in patch;
+    void updateSettings({ ...settings, ...patch,
+      ...(changesPerformanceProfile ? { performanceProfile: "custom" as const } : {}),
+    });
   }, [settings, updateSettings]);
 
   const chooseProfile = useCallback((profile: Exclude<SettingsData["performanceProfile"], "custom">) => {
@@ -310,6 +314,19 @@ export default function App() {
     catch (reason) { report(`WebView2-Verbrauch konnte nicht gemessen werden: ${String(reason)}`); }
     finally { setMeasuringMemory(false); }
   }, [report]);
+
+  const clearProfileData = useCallback(async (kind: "site" | "cache") => {
+    const message = kind === "site"
+      ? "Cookies und Websitedaten aller Websites im Veloce-Profil löschen? Du wirst auf vielen Seiten abgemeldet. Lesezeichen, Passwörter und Veloce-Einstellungen bleiben erhalten."
+      : "Den WebView2-Datenträgercache des Veloce-Profils löschen? Websites können beim nächsten Besuch langsamer laden.";
+    if (!window.confirm(message)) return;
+    setClearingProfileData(kind);
+    try {
+      await invoke("clear_profile_data", { kind });
+      showToast(kind === "site" ? "Cookies und Websitedaten gelöscht" : "WebView2-Cache gelöscht");
+    } catch (reason) { report(`Browserdaten konnten nicht gelöscht werden: ${String(reason)}`); }
+    finally { setClearingProfileData(null); }
+  }, [report, showToast]);
 
   const toggleExtension = useCallback(async (extension: ExtensionStatus) => {
     if (!extension.installed || !extension.id) return;
@@ -811,6 +828,12 @@ export default function App() {
               <h2>Datenschutz</h2>
               <label className="setting-row"><span><strong>Tracker-Domainnavigation blockieren</strong><small>Blockiert bekannte Tracker nur, wenn sie als Hauptadresse geöffnet werden. Unterressourcen einer Webseite werden damit nicht gefiltert.</small></span><input type="checkbox" checked={settings.trackingProtection} onChange={(event) => changeSettings({trackingProtection:event.target.checked})}/></label>
               <p className="settings-explainer">Webseiten und Erweiterungen können eigene Netzwerkverbindungen verwenden. Diese Option ist kein vollständiger Inhaltsblocker.</p>
+              {IS_WINDOWS_RUNTIME && <>
+                <button type="button" className="extension-check" disabled={clearingProfileData !== null} onClick={() => void clearProfileData("site")}>{clearingProfileData === "site" ? "WebView2 löscht Websitedaten …" : "Cookies und Websitedaten löschen"}</button>
+                <p className="settings-explainer">Gilt für alle Websites im Veloce-WebView2-Profil. Du wirst möglicherweise abgemeldet. Offene Seiten können Daten erneut anlegen. Lesezeichen, gespeicherte Passwörter und Veloce-Einstellungen werden dabei nicht gelöscht.</p>
+                <button type="button" className="extension-check" disabled={clearingProfileData !== null} onClick={() => void clearProfileData("cache")}>{clearingProfileData === "cache" ? "WebView2 löscht Cache …" : "Datenträgercache löschen"}</button>
+                <p className="settings-explainer">Entfernt zwischengespeicherte Webinhalte. Der Cache bleibt danach aktiv; Websites können beim nächsten Besuch zunächst langsamer laden.</p>
+              </>}
             </>}
             {settingsSection === "performance" && <>
               <h2>Leistung</h2>
