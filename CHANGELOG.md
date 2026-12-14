@@ -1,3 +1,9 @@
+# 0.1.15 — 2026-12-14
+
+- Keep background-tab sleep timers stable when another tab changes state. Hidden WebView2 tabs now reach the configured memory-saving timeout instead of having their timers restarted by unrelated tab events.
+- Preserve the active tab and media behavior; no YouTube request, filter, extension or quality path was changed.
+- This reduces the time unused tabs can retain renderer memory, but it does not impose a hard RAM limit. WebView2 process and GPU memory remain shared and site-dependent.
+
 ## 0.1.14 — 2026-12-13
 
 - Match a saved window to its exact monitor coordinates before falling back to its display name. This avoids choosing the wrong screen when monitors have the same name.

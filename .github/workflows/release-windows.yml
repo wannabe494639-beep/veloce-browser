@@ -81,16 +81,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $archive = Join-Path $env:RUNNER_TEMP 'veloce-0.1.13-setup.exe'
+          $archive = Join-Path $env:RUNNER_TEMP 'veloce-0.1.14-setup.exe'
           $installDir = Join-Path $env:RUNNER_TEMP 'veloce-upgrade'
           $exe = Join-Path $installDir 'veloce-browser.exe'
-          $url = 'https://github.com/wannabe494639-beep/veloce-browser/releases/download/v0.1.13/VeloceBrowser-Setup-x64.exe'
+          $url = 'https://github.com/wannabe494639-beep/veloce-browser/releases/download/v0.1.14/VeloceBrowser-Setup-x64.exe'
           Invoke-WebRequest -Uri $url -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive).Hash -ne '65c339426173b54c72aea493a238b88b4b39ef5f5cf0d21d5902cc6f3e40aabf') {
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne 'A3074BBBB212C23FD23855EF2271116AF96B0393FCC8E9893798A1FA332BB5BD') {
             throw 'The reference installer has an unexpected SHA-256 digest.'
           }
           $previous = Start-Process -FilePath $archive -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
-          if ($previous.ExitCode -ne 0 -or (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.13(\.|$)') {
+          if ($previous.ExitCode -ne 0 -or (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.14(\.|$)') {
             throw 'The reference version did not install.'
           }
           $profile = Join-Path $env:APPDATA 'com.veloce.browser'

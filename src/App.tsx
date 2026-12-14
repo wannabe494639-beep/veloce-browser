@@ -609,22 +609,38 @@ export default function App() {
   }, [syncLayout]);
 
   useEffect(() => {
-    for (const timer of sleepTimers.current.values()) window.clearTimeout(timer);
-    sleepTimers.current.clear();
+    // Keep an existing timer when another tab changes state. The old code
+    // restarted every timer whenever one tab was discarded, which could keep
+    // several hidden WebViews alive indefinitely while the user switched tabs.
+    const eligible = new Set(
+      settings.sleepAfterMinutes === 0
+        ? []
+        : tabs
+            .filter((tab) => tab.id !== activeId && !tab.pinned && !tab.sleeping && tab.url !== START)
+            .map((tab) => tab.id),
+    );
+    for (const [id, timer] of sleepTimers.current) {
+      if (!eligible.has(id)) {
+        window.clearTimeout(timer);
+        sleepTimers.current.delete(id);
+      }
+    }
     if (settings.sleepAfterMinutes === 0) return;
     const delayMinutes = settings.gamingMode ? Math.min(settings.sleepAfterMinutes, 1) : settings.sleepAfterMinutes;
     for (const tab of tabs) {
-      if (tab.id === activeId || tab.pinned || tab.sleeping || tab.url === START) continue;
+      if (!eligible.has(tab.id) || sleepTimers.current.has(tab.id)) continue;
       const timer = window.setTimeout(() => {
         const current = tabsRef.current.find((item) => item.id === tab.id);
-        if (!current || current.pinned || current.sleeping || activeIdRef.current === tab.id) return;
+        if (!current || current.pinned || current.sleeping || activeIdRef.current === tab.id) {
+          sleepTimers.current.delete(tab.id);
+          return;
+        }
         void invoke<boolean>("discard_tab_if_inactive", { id: tab.id })
           .catch((reason) => report(`Hintergrundtab konnte nicht schlafen gelegt werden: ${String(reason)}`));
         sleepTimers.current.delete(tab.id);
       }, delayMinutes * 60_000);
       sleepTimers.current.set(tab.id, timer);
     }
-    return () => { for (const timer of sleepTimers.current.values()) window.clearTimeout(timer); sleepTimers.current.clear(); };
   }, [activeId, tabs.map((tab) => `${tab.id}:${tab.pinned}:${tab.sleeping}:${tab.url === START}`).join("|"), settings.gamingMode, settings.sleepAfterMinutes, report]);
 
   useEffect(() => {
