@@ -65,7 +65,7 @@ jobs:
 
             Windows: Install the setup over your existing Veloce installation. In Settings → Updates you can check manually or enable one automatic check per launch. Installer downloads and installation start only after you choose them.
 
-            Version 0.1.14 improves restoration on same-named monitors and adds separate, confirmed Windows actions for website data and disk cache in Settings → Privacy. It makes no unmeasured YouTube startup-speed claim.
+            This release keeps background-tab memory timers stable and adds a dismissible update notice. It makes no unmeasured YouTube startup-speed claim.
 
             Linux uses WebKitGTK 4.1, not Microsoft WebView2. The Debian package targets Debian/Ubuntu-family systems, the RPM targets Fedora, and the AppImage is for other distributions that provide compatible WebKitGTK 4.1 system libraries. The AppImage bundles available GStreamer media plugins but not WebKitGTK.
 
@@ -81,16 +81,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $archive = Join-Path $env:RUNNER_TEMP 'veloce-0.1.14-setup.exe'
+          $archive = Join-Path $env:RUNNER_TEMP 'veloce-0.1.15-setup.exe'
           $installDir = Join-Path $env:RUNNER_TEMP 'veloce-upgrade'
           $exe = Join-Path $installDir 'veloce-browser.exe'
-          $url = 'https://github.com/wannabe494639-beep/veloce-browser/releases/download/v0.1.14/VeloceBrowser-Setup-x64.exe'
+          $url = 'https://github.com/wannabe494639-beep/veloce-browser/releases/download/v0.1.15/VeloceBrowser-Setup-x64.exe'
           Invoke-WebRequest -Uri $url -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive).Hash -ne 'A3074BBBB212C23FD23855EF2271116AF96B0393FCC8E9893798A1FA332BB5BD') {
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '9FEB8E5C0BB02C9CA45525BD46CAB17924F1618CFDC1ACD0A4C137C0F28BEF36') {
             throw 'The reference installer has an unexpected SHA-256 digest.'
           }
           $previous = Start-Process -FilePath $archive -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
-          if ($previous.ExitCode -ne 0 -or (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.14(\.|$)') {
+          if ($previous.ExitCode -ne 0 -or (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.15(\.|$)') {
             throw 'The reference version did not install.'
           }
           $profile = Join-Path $env:APPDATA 'com.veloce.browser'
