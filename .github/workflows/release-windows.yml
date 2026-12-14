@@ -177,7 +177,24 @@ jobs:
         run: npm ci
 
       - name: Build Android ARM64 debug APK
-        run: npm run tauri -- android build --target aarch64 --apk --debug --ci
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Maven Central/Gradle Plugin Portal occasionally answers with HTTP 429 on
+          # fresh GitHub-hosted runners. Retry the complete Gradle invocation with
+          # backoff so a transient registry throttle does not discard the release.
+          for attempt in 1 2 3; do
+            if npm run tauri -- android build --target aarch64 --apk --debug --ci; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              delay=$((attempt * 30))
+              echo "Android build failed (attempt $attempt/3); retrying in ${delay}s..."
+              sleep "$delay"
+            fi
+          done
+          echo 'Android build failed after three attempts.' >&2
+          exit 1
 
       - name: Verify APK metadata and prepare release assets
         shell: bash

@@ -1,3 +1,8 @@
+# 0.1.19 — 2026-12-14
+
+- Android ARM64 debug APK builds now retry transient Gradle/Maven registry throttling before failing the release.
+- Tagged releases continue to attach the Android APK and checksum alongside Windows and Linux assets.
+
 # 0.1.18 — 2026-12-14
 
 - Add an Android ARM64 APK to every tagged public release through the same verified release workflow as Windows and Linux.
