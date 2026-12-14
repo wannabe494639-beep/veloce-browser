@@ -1,3 +1,22 @@
 [default]
 description = "Default permissions for the plugin"
-permissions = ["allow-ping"]
+permissions = [
+  "allow-register-listener",
+  "allow-remove-listener",
+  "allow-createTab",
+  "allow-activateTab",
+  "allow-closeTab",
+  "allow-consumeExternalUrl",
+  "allow-evalScript",
+  "allow-hasTab",
+  "allow-historyMove",
+  "allow-navigate",
+  "allow-openDownload",
+  "allow-reload",
+  "allow-requestDefaultBrowser",
+  "allow-setLayout",
+  "allow-setOverlay",
+  "allow-setTrackingProtection",
+  "allow-setZoom",
+  "allow-sharePage",
+]

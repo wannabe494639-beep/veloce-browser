@@ -4,7 +4,24 @@ Default permissions for the plugin
 
 #### This default permission set includes the following:
 
-- `allow-ping`
+- `allow-register-listener`
+- `allow-remove-listener`
+- `allow-createTab`
+- `allow-activateTab`
+- `allow-closeTab`
+- `allow-consumeExternalUrl`
+- `allow-evalScript`
+- `allow-hasTab`
+- `allow-historyMove`
+- `allow-navigate`
+- `allow-openDownload`
+- `allow-reload`
+- `allow-requestDefaultBrowser`
+- `allow-setLayout`
+- `allow-setOverlay`
+- `allow-setTrackingProtection`
+- `allow-setZoom`
+- `allow-sharePage`
 
 ## Permission Table
 

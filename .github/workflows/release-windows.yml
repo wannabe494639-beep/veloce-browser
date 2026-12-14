@@ -176,6 +176,21 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Generate Android application icons from the canonical logo
+        run: npm run tauri -- icon src-tauri/assets/veloce-icon.svg
+
+      - name: Verify Android application icons
+        shell: bash
+        run: |
+          set -euo pipefail
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -s "src-tauri/icons/android/mipmap-${density}/ic_launcher.png"
+            test -s "src-tauri/icons/android/mipmap-${density}/ic_launcher_foreground.png"
+            test -s "src-tauri/icons/android/mipmap-${density}/ic_launcher_round.png"
+            test -s "src-tauri/gen/android/app/src/main/res/mipmap-${density}/ic_launcher.png"
+            cmp -s "src-tauri/icons/android/mipmap-${density}/ic_launcher.png" "src-tauri/gen/android/app/src/main/res/mipmap-${density}/ic_launcher.png"
+          done
+
       - name: Build Android ARM64 debug APK
         shell: bash
         run: |

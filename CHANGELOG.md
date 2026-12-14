@@ -1,3 +1,9 @@
+# 0.1.20 — 2026-12-14
+
+- Android now includes the same canonical Veloce logo generated for Windows and Linux releases.
+- Android plugin event listeners are explicitly included in the ACL, fixing the `android-tabs.registerListener` / `Command not found` startup error.
+- The Android release build validates the regenerated launcher assets before assembling the APK.
+
 # 0.1.19 — 2026-12-14
 
 - Android ARM64 debug APK builds now retry transient Gradle/Maven registry throttling before failing the release.

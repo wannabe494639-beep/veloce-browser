@@ -1,4 +1,8 @@
 const COMMANDS: &[&str] = &[
+    // Tauri's mobile event bridge invokes these commands when the frontend
+    // uses addPluginListener(). They must be declared in the plugin ACL.
+    "register_listener",
+    "remove_listener",
     "createTab",
     "activateTab",
     "closeTab",

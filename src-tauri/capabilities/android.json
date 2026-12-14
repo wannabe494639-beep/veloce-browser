@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/android-schema.json",
+  "identifier": "android-capability",
+  "description": "Android capability for the native tab bridge and event listeners.",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": ["core:default", "core:event:allow-listen", "android-tabs:default"]
+}
