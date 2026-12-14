@@ -1,3 +1,8 @@
+# 0.1.16 — 2026-12-14
+
+- Show a dismissible bottom notification when the optional GitHub update check finds a release. “Details” opens Settings → Updates; no installer or download starts automatically.
+- Keep manual update checks and the existing gaming/fullscreen pause behavior.
+
 # 0.1.15 — 2026-12-14
 
 - Keep background-tab sleep timers stable when another tab changes state. Hidden WebView2 tabs now reach the configured memory-saving timeout instead of having their timers restarted by unrelated tab events.

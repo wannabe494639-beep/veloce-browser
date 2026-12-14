@@ -928,6 +928,10 @@ export default function App() {
       </section>}
     </section>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Fehlermeldung schließen"><X size={14}/></button></div>}
+    {updates.notification && <div className="update-notification" role="status" aria-live="polite">
+      <div className="update-notification-copy"><RefreshCw size={15}/><span><strong>Veloce {updates.notification.version} ist verfügbar</strong><small>GitHub hat ein geprüftes Windows-Setup veröffentlicht. Der Download startet erst nach deiner Auswahl.</small></span></div>
+      <div className="update-notification-actions"><button type="button" onClick={() => { updates.dismissNotification(); void showPanel("settings", "updates"); }}>Details</button><button type="button" className="update-notification-close" aria-label="Update-Hinweis schließen" onClick={updates.dismissNotification}><X size={14}/></button></div>
+    </div>}
     {toast && <div className="toast" role="status"><Check size={14}/>{toast}</div>}
   </main>;
 }

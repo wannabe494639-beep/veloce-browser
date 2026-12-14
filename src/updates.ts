@@ -15,6 +15,7 @@ export function useWindowsUpdates(
 ) {
   const [version, setVersion] = useState("");
   const [result, setResult] = useState<Result>({ kind: "idle" });
+  const [notification, setNotification] = useState<Update | null>(null);
   const running = useRef(false);
   const checkedThisLaunch = useRef(false);
 
@@ -30,7 +31,10 @@ export function useWindowsUpdates(
     try {
       const update = await invoke<Update | null>("check_application_update", { automatic: background });
       setResult(update ? { kind: "available", update } : { kind: "current" });
-      if (background && update) notify(`Veloce ${update.version} verfügbar · Einstellungen → Updates`);
+      if (background && update) {
+        setNotification(update);
+        notify(`Veloce ${update.version} verfügbar · Einstellungen → Updates`);
+      }
     } catch (error) {
       setResult({ kind: "error", message: String(error) });
     } finally {
@@ -70,5 +74,5 @@ export function useWindowsUpdates(
     }
   };
 
-  return { version, result, check, install };
+  return { version, result, notification, dismissNotification: () => setNotification(null), check, install };
 }
