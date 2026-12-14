@@ -1,3 +1,9 @@
+# 0.1.17 — 2026-12-14
+
+- Add an Android ARM64 APK to every tagged public release through the same verified release workflow as Windows and Linux.
+- Verify the Android package name, ARM64 ABI, tagged version name and SHA-256 checksum before publishing the release asset.
+- Label the APK honestly as debug-signed development software: stable in-place updates require a private release signing key, and no Android device/emulator runtime result is claimed here.
+
 # 0.1.16 — 2026-12-14
 
 - Show a dismissible bottom notification when the optional GitHub update check finds a release. “Details” opens Settings → Updates; no installer or download starts automatically.

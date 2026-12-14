@@ -61,11 +61,13 @@ jobs:
           tagName: ${{ steps.release-tag.outputs.tag }}
           releaseName: Veloce Browser ${{ steps.release-tag.outputs.tag }}
           releaseBody: |
-            Windows x64 installer and Linux x86_64 AppImage, Debian package, Fedora RPM, NixOS flake package and source ZIP for Veloce Browser.
+            Windows x64 installer, Android ARM64 test APK, Linux x86_64 AppImage, Debian package, Fedora RPM, NixOS flake package and source ZIP for Veloce Browser.
 
             Windows: Install the setup over your existing Veloce installation. In Settings → Updates you can check manually or enable one automatic check per launch. Installer downloads and installation start only after you choose them.
 
             This release keeps background-tab memory timers stable and adds a dismissible update notice. It makes no unmeasured YouTube startup-speed claim.
+
+            Android: VeloceBrowser-Android-arm64-debug.apk is an ARM64 development APK signed with the ephemeral Android debug key used by GitHub Actions. It is suitable for testing on ARM64 devices, but it is not an in-place-updatable production build. A stable release APK requires a private signing key configured as GitHub Actions secrets; no key is stored in this repository.
 
             Linux uses WebKitGTK 4.1, not Microsoft WebView2. The Debian package targets Debian/Ubuntu-family systems, the RPM targets Fedora, and the AppImage is for other distributions that provide compatible WebKitGTK 4.1 system libraries. The AppImage bundles available GStreamer media plugins but not WebKitGTK.
 
@@ -81,16 +83,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $archive = Join-Path $env:RUNNER_TEMP 'veloce-0.1.15-setup.exe'
+          $archive = Join-Path $env:RUNNER_TEMP 'veloce-0.1.16-setup.exe'
           $installDir = Join-Path $env:RUNNER_TEMP 'veloce-upgrade'
           $exe = Join-Path $installDir 'veloce-browser.exe'
-          $url = 'https://github.com/wannabe494639-beep/veloce-browser/releases/download/v0.1.15/VeloceBrowser-Setup-x64.exe'
+          $url = 'https://github.com/wannabe494639-beep/veloce-browser/releases/download/v0.1.16/VeloceBrowser-Setup-x64.exe'
           Invoke-WebRequest -Uri $url -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive).Hash -ne '9FEB8E5C0BB02C9CA45525BD46CAB17924F1618CFDC1ACD0A4C137C0F28BEF36') {
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '43683D6804D21D9A30A050072F3F8A019BAACAACF4F89669262AABABF0ECAEE04') {
             throw 'The reference installer has an unexpected SHA-256 digest.'
           }
           $previous = Start-Process -FilePath $archive -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
-          if ($previous.ExitCode -ne 0 -or (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.15(\.|$)') {
+          if ($previous.ExitCode -ne 0 -or (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.16(\.|$)') {
             throw 'The reference version did not install.'
           }
           $profile = Join-Path $env:APPDATA 'com.veloce.browser'
@@ -128,10 +130,86 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ steps.release-tag.outputs.tag }}" VeloceBrowser-Source.zip --clobber
 
-  linux-packages:
-    name: Build Linux packages
+  android-apk:
+    name: Build Android ARM64 APK
     needs: windows-installer
     if: needs.windows-installer.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          # Use the exact commit that produced the Windows installer. This also
+          # works for the optional [release] branch trigger before a tag exists.
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install Android API and NDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+
+      - name: Set up Rust for Android ARM64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Android ARM64 debug APK
+        run: npm run tauri -- android build --target aarch64 --apk --debug --ci
+
+      - name: Verify APK metadata and prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
+          if [[ ${#apks[@]} -ne 1 ]]; then
+            printf 'Expected one Android debug APK; found %s\n' "${#apks[@]}" >&2
+            printf '%s\n' "${apks[@]}" >&2
+            exit 1
+          fi
+
+          apk="${apks[0]}"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          badging="$($aapt dump badging "$apk")"
+          version_name="$(node -p "require('./package.json').version")"
+          grep -Fq "package: name='com.veloce.browser'" <<<"$badging"
+          grep -Fq 'arm64-v8a' <<<"$badging"
+          grep -Fq "versionName='$version_name'" <<<"$badging"
+
+          cp "$apk" VeloceBrowser-Android-arm64-debug.apk
+          sha256sum VeloceBrowser-Android-arm64-debug.apk > VeloceBrowser-Android-arm64-debug.SHA256SUMS.txt
+
+      - name: Attach Android APK to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.windows-installer.outputs.release_tag }}" VeloceBrowser-Android-arm64-debug.apk VeloceBrowser-Android-arm64-debug.SHA256SUMS.txt --clobber
+
+  linux-packages:
+    name: Build Linux packages
+    needs: [windows-installer, android-apk]
+    if: needs.windows-installer.result == 'success' && needs.android-apk.result == 'success'
     runs-on: ubuntu-22.04
     steps:
       - name: Check out source
