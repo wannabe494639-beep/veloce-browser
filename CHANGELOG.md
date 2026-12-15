@@ -1,3 +1,9 @@
+# 0.1.22 — 2026-12-15
+
+- Android startup no longer aborts when the Tauri shell WebView has not yet been attached to the native view hierarchy. The plugin now installs its page layer when the parent becomes available instead of throwing during `load`.
+- Late Android file-picker registration and download-receiver restrictions are handled as optional capabilities, so they cannot terminate the browser before the UI appears.
+- Tab creation reports a clear readiness error while the Android page layer is being attached; no automatic reload or YouTube-specific bypass was added.
+
 # 0.1.21 — 2026-12-15
 
 - Performance: Bundled WebView2 extensions are prepared during the start screen so the first external tab does not wait for their installation. uBlock Origin Lite, SponsorBlock and tracker protection remain enabled.

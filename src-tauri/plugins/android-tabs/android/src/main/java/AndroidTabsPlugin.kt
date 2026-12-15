@@ -137,6 +137,7 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     private var chromePosition = "top"
     private var fullScreenView: View? = null
     private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
+    private var layoutInstallScheduled = false
     private var filePicker: ActivityResultLauncher<Intent>? = null
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var downloadReceiverRegistered = false
@@ -217,8 +218,21 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun installLayout(webView: WebView) {
+        if (root != null && pageLayer != null) return
         val parent = webView.parent as? ViewGroup
-            ?: throw IllegalStateException("Tauri-Oberfläche hat keinen nativen Android-Elternbereich.")
+        if (parent == null) {
+            // Tauri can call Plugin.load before the shell WebView has been
+            // attached to the Activity hierarchy. Retrying on the UI queue
+            // prevents a startup exception from terminating the app.
+            if (!layoutInstallScheduled) {
+                layoutInstallScheduled = true
+                webView.postDelayed({
+                    layoutInstallScheduled = false
+                    installLayout(webView)
+                }, 50L)
+            }
+            return
+        }
         val index = parent.indexOfChild(webView)
         val originalParams = webView.layoutParams
         parent.removeView(webView)
@@ -234,23 +248,34 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun registerFilePicker() {
         val component = activity as? AppCompatActivity ?: return
-        filePicker = component.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val callback = pendingFileCallback ?: return@registerForActivityResult
-            pendingFileCallback = null
-            callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        try {
+            filePicker = component.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                val callback = pendingFileCallback ?: return@registerForActivityResult
+                pendingFileCallback = null
+                callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+            }
+        } catch (_: IllegalStateException) {
+            // A late plugin lifecycle must not prevent the browser shell from
+            // starting. File uploads remain disabled until a fresh Activity.
+            filePicker = null
         }
     }
 
     private fun registerDownloadReceiver() {
         if (downloadReceiverRegistered) return
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        if (Build.VERSION.SDK_INT >= 33) {
-            activity.registerReceiver(downloadReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            activity.registerReceiver(downloadReceiver, filter)
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                activity.registerReceiver(downloadReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                activity.registerReceiver(downloadReceiver, filter)
+            }
+            downloadReceiverRegistered = true
+        } catch (_: SecurityException) {
+            // Download completion notifications are optional; never abort the
+            // browser process because a device policy rejects this receiver.
         }
-        downloadReceiverRegistered = true
     }
 
     private fun result(invoke: Invoke, action: () -> Unit) {
@@ -389,7 +414,8 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
             view.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                 startDownload(url, userAgent, contentDisposition, mimeType)
             })
-            pageLayer?.addView(view, pageLayoutParams()) ?: throw IllegalStateException("Android-Seitenebene ist nicht bereit.")
+            val pages = pageLayer ?: throw IllegalStateException("Android-Seitenebene wird noch vorbereitet.")
+            pages.addView(view, pageLayoutParams())
             tabs[tabId] = view
             view.setInitialScale((args.zoom.coerceIn(0.5, 3.0) * 100).toInt())
             view.loadUrl(args.url)
