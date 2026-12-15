@@ -1,3 +1,8 @@
+# 0.1.21 — 2026-12-15
+
+- Performance: Bundled WebView2 extensions are prepared during the start screen so the first external tab does not wait for their installation. uBlock Origin Lite, SponsorBlock and tracker protection remain enabled.
+- The first YouTube navigation now reuses the already prepared extension profile; no YouTube-specific request bypass or automatic reload was added.
+
 # 0.1.20 — 2026-12-14
 
 - Android now includes the same canonical Veloce logo generated for Windows and Linux releases.

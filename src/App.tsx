@@ -185,6 +185,7 @@ export default function App() {
   const toastTimer = useRef<number | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const extensionsReadyRef = useRef<Promise<void> | null>(null);
 
   const report = useCallback((message: string) => {
     setError(message);
@@ -213,6 +214,22 @@ export default function App() {
     chromePosition: settings.addressBarPosition,
   }), [settings.addressBarPosition, videoFullscreen]);
 
+  const ensureExtensionsReady = useCallback(() => {
+    if (!IS_WINDOWS_RUNTIME) return Promise.resolve();
+    if (!extensionsReadyRef.current) {
+      extensionsReadyRef.current = invoke<ExtensionStatus[]>("initialize_extensions")
+        .then((statuses) => { setExtensionStatuses(statuses); })
+        .catch((reason) => {
+          report(`Erweiterungen konnten beim Start nicht vorbereitet werden: ${String(reason)}`);
+        });
+    }
+    return extensionsReadyRef.current;
+  }, [report]);
+
+  useEffect(() => {
+    void ensureExtensionsReady();
+  }, [ensureExtensionsReady]);
+
   const syncLayout = useCallback(() => {
     const layout = geometry();
     document.documentElement.style.setProperty("--chrome-height", `${layout.chromeHeight}px`);
@@ -222,6 +239,9 @@ export default function App() {
 
   const openTab = useCallback(async (input = START) => {
     try {
+      // Prepare WebView2 extensions during the lightweight start screen. This
+      // keeps the first YouTube navigation from waiting for installation.
+      if (input !== START) await ensureExtensionsReady();
       const tab = await invoke<Tab>("open_tab", { input, ...geometry() });
       setTabs((current) => current.some((item) => item.id === tab.id) ? current : [...current, tab]);
       setActiveId(tab.id);
@@ -231,7 +251,7 @@ export default function App() {
       setError("");
       return tab;
     } catch (reason) { report(String(reason)); return null; }
-  }, [geometry, report]);
+  }, [ensureExtensionsReady, geometry, report]);
 
   const activateTab = useCallback(async (id: string) => {
     try {
