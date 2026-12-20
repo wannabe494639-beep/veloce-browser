@@ -186,6 +186,7 @@ export default function App() {
   const [installingExtension, setInstallingExtension] = useState(false);
   const [videoFullscreen, setVideoFullscreen] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
+  const [tabContextMenu, setTabContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<number | null>(null);
   const [error, setError] = useState("");
@@ -265,6 +266,7 @@ export default function App() {
       const tab = tabs.find((item) => item.id === id);
       setAddress(tab?.url === START ? "" : tab?.url ?? "");
       setPanel(null);
+      setTabContextMenu(null);
       setError("");
     } catch (reason) { report(String(reason)); }
   }, [geometry, report, tabs]);
@@ -273,6 +275,7 @@ export default function App() {
     try {
       const snapshot = await invoke<Snapshot>("close_tab", { id });
       setPanel(null);
+      setTabContextMenu(null);
       setTabs(snapshot.tabs);
       setActiveId(snapshot.activeId);
       const next = snapshot.tabs.find((tab) => tab.id === snapshot.activeId);
@@ -286,6 +289,27 @@ export default function App() {
       setTabs((current) => current.map((tab) => tab.id === id ? { ...tab, pinned: important } : tab));
       showToast(important ? "Tab als wichtig markiert" : "Wichtigkeit des Tabs aufgehoben");
     } catch (reason) { report(`Wichtiger Tab konnte nicht geändert werden: ${String(reason)}`); }
+  }, [report, showToast]);
+
+  const copyTabText = useCallback(async (value: string, label: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = value;
+        textarea.setAttribute("readonly", "true");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        if (!copied) throw new Error("Die Zwischenablage ist in dieser Umgebung nicht verfügbar.");
+      }
+      setTabContextMenu(null);
+      showToast(`${label} kopiert`);
+    } catch (reason) { report(`Kopieren fehlgeschlagen: ${String(reason)}`); }
   }, [report, showToast]);
 
   const navigate = useCallback(async (raw = address) => {
@@ -642,6 +666,15 @@ export default function App() {
   }, [syncLayout]);
 
   useEffect(() => {
+    if (!tabContextMenu) return;
+    const close = () => setTabContextMenu(null);
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", escape);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", escape); };
+  }, [tabContextMenu]);
+
+  useEffect(() => {
     // Keep an existing timer when another tab changes state. The old code
     // restarted every timer whenever one tab was discarded, which could keep
     // several hidden WebViews alive indefinitely while the user switched tabs.
@@ -725,12 +758,11 @@ export default function App() {
       <div className="tabs-row">
         <button className="brand" type="button" onClick={() => void navigate(START)} aria-label="Veloce Startseite"><Logo/><span>Veloce</span></button>
         <div className="tabs-strip" role="tablist" aria-label="Browser-Tabs">
-          {tabs.map((tab) => <div key={tab.id} className={"tab-card" + (tab.id === activeId ? " active" : "")} role="presentation">
+          {tabs.map((tab) => <div key={tab.id} className={"tab-card" + (tab.id === activeId ? " active" : "")} role="presentation" onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setTabContextMenu({ id: tab.id, x: Math.min(event.clientX, Math.max(8, window.innerWidth - 260)), y: Math.min(event.clientY, Math.max(8, window.innerHeight - 250)) }); }}>
             <button type="button" className="tab-select" role="tab" aria-selected={tab.id === activeId} title={tab.suspended ? `${tab.url} · Hintergrundtab pausiert` : tab.url} onClick={() => void activateTab(tab.id)}>
               <span className="tab-mark">{tab.sleeping ? <span className="sleep-dot"/> : tab.suspended ? <Pause size={11}/> : tab.url === START ? <Sparkles size={13}/> : hostOf(tab.url).slice(0, 1).toUpperCase()}</span>
               <span className="tab-label">{tab.title || "Neuer Tab"}</span>
             </button>
-            <button type="button" className={"tab-important" + (tab.pinned ? " selected" : "")} aria-label={tab.pinned ? "Wichtigen Tab lösen" : "Tab als wichtig markieren"} aria-pressed={tab.pinned} title={tab.pinned ? "Wichtigen Tab lösen" : isYouTubeHost(tab.url) ? "YouTube-Upload schützen" : "Tab als wichtig markieren"} onClick={() => void toggleImportantTab(tab.id)}><LockKeyhole size={11}/></button>
             <button type="button" className="tab-close" aria-label="Tab schließen" onClick={() => void closeTab(tab.id)}><X size={13}/></button>
           </div>)}
         </div>
@@ -763,6 +795,20 @@ export default function App() {
       </div>
       {loading && <div className="loading-indicator" aria-label="Seite wird geöffnet"/>}
     </div>
+
+    {tabContextMenu && (() => {
+      const contextTab = tabs.find((tab) => tab.id === tabContextMenu.id);
+      if (!contextTab) return null;
+      return <section className="tab-context-menu" style={{ left: tabContextMenu.x, top: tabContextMenu.y }} aria-label="Tab-Kontextmenü" onPointerDown={(event) => event.stopPropagation()}>
+        <strong className="tab-context-title">{contextTab.title || "Neuer Tab"}</strong>
+        <button type="button" onClick={() => void activateTab(contextTab.id)}><Compass size={14}/>Zu diesem Tab wechseln</button>
+        <button type="button" onClick={() => void copyTabText(contextTab.url, "Adresse")}><Bookmark size={14}/>Adresse kopieren</button>
+        <button type="button" onClick={() => void copyTabText(contextTab.title || contextTab.url, "Titel")}><Bookmark size={14}/>Titel kopieren</button>
+        <button type="button" onClick={() => { void toggleImportantTab(contextTab.id); setTabContextMenu(null); }}><LockKeyhole size={14}/>{contextTab.pinned ? "Wichtigkeit aufheben" : isYouTubeHost(contextTab.url) ? "YouTube-Upload schützen" : "Tab als wichtig markieren"}</button>
+        <div className="menu-divider"/>
+        <button type="button" className="tab-context-danger" onClick={() => { setTabContextMenu(null); void closeTab(contextTab.id); }}><X size={14}/>Tab schließen</button>
+      </section>;
+    })()}
 
     <section className={"page-surface" + (panel ? " panel-open" : "")}>
       {panel && <button type="button" className="panel-scrim" aria-label="Menü schließen" onClick={() => void showPanel(null)}/>}

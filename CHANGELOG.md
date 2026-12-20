@@ -1,3 +1,9 @@
+# 0.1.24 — 2026-12-15
+
+- Correct the important-tab interaction: right-clicking a tab now opens a Veloce context menu with URL/title copy, tab switching, closing and the important/YouTube-upload protection action.
+- The previous extra left-click pin control is removed so ordinary tab clicks keep their normal activation behavior.
+- Context menus close on outside click or Escape and stay inside the Veloce window.
+
 # 0.1.23 — 2026-12-15
 
 - Add a visible left-click control on every tab to mark it as important. Important tabs are excluded from automatic sleeping and WebView disposal.
