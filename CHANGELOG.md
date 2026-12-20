@@ -1,3 +1,9 @@
+# 0.1.23 — 2026-12-15
+
+- Add a visible left-click control on every tab to mark it as important. Important tabs are excluded from automatic sleeping and WebView disposal.
+- YouTube and Studio tabs label the same control as “YouTube-Upload schützen” and explain that it protects the browser tab during an upload without claiming that YouTube itself cannot cancel an upload.
+- Keep the existing persisted pin state and memory-saving behavior for all other tabs.
+
 # 0.1.22 — 2026-12-15
 
 - Android startup no longer aborts when the Tauri shell WebView has not yet been attached to the native view hierarchy. The plugin now installs its page layer when the parent becomes available instead of throwing during `load`.

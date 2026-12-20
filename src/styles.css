@@ -46,7 +46,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .tab-label { overflow: hidden; color: #c5c6cc; font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .active .tab-label { color: #f1f1f3; }
 .sleep-dot { width: 5px; height: 5px; border-radius: 50%; background: #858894; box-shadow: 0 0 0 3px rgba(133,136,148,.12); }
-.pin-indicator { flex: 0 0 auto; color: #a9a1ed; }
+.tab-important { display: grid; flex: 0 0 23px; place-items: center; width: 23px; height: 23px; margin-right: 1px; padding: 0; border: 0; border-radius: 6px; color: #777987; background: transparent; cursor: pointer; opacity: .7; }
+.tab-important:hover, .tab-important.selected { color: #c0b7fb; background: rgba(139,131,233,.13); opacity: 1; }
+.tab-important.selected { color: #a9a1ed; }
 .tab-close { display: grid; flex: 0 0 25px; place-items: center; width: 25px; height: 25px; margin-right: 3px; padding: 0; border: 0; border-radius: 6px; color: #8e909a; background: transparent; cursor: pointer; }
 .tab-close:hover { color: white; background: rgba(255,255,255,.08); }
 .new-tab { display: grid; flex: 0 0 31px; place-items: center; width: 31px; height: 29px; padding: 0; border: 0; border-radius: 8px; color: #aaaab4; background: transparent; cursor: pointer; }

@@ -119,6 +119,11 @@ function hostOf(value: string) {
   try { return new URL(value).hostname.replace(/^www\./, ""); } catch { return "Veloce"; }
 }
 
+function isYouTubeHost(value: string) {
+  const host = hostOf(value);
+  return host === "youtube.com" || host.endsWith(".youtube.com") || host === "youtu.be";
+}
+
 function Logo() {
   return <svg className="brand-symbol" viewBox="0 0 36 36" aria-hidden="true">
     <defs><linearGradient id="veloce-gradient" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#a78bfa"/><stop offset="1" stopColor="#55d6be"/></linearGradient></defs>
@@ -274,6 +279,14 @@ export default function App() {
       setAddress(next?.url === START ? "" : next?.url ?? "");
     } catch (reason) { report(String(reason)); }
   }, [report]);
+
+  const toggleImportantTab = useCallback(async (id: string) => {
+    try {
+      const important = await invoke<boolean>("toggle_pin", { id });
+      setTabs((current) => current.map((tab) => tab.id === id ? { ...tab, pinned: important } : tab));
+      showToast(important ? "Tab als wichtig markiert" : "Wichtigkeit des Tabs aufgehoben");
+    } catch (reason) { report(`Wichtiger Tab konnte nicht geändert werden: ${String(reason)}`); }
+  }, [report, showToast]);
 
   const navigate = useCallback(async (raw = address) => {
     if (!activeId) { await openTab(raw); return; }
@@ -716,8 +729,8 @@ export default function App() {
             <button type="button" className="tab-select" role="tab" aria-selected={tab.id === activeId} title={tab.suspended ? `${tab.url} · Hintergrundtab pausiert` : tab.url} onClick={() => void activateTab(tab.id)}>
               <span className="tab-mark">{tab.sleeping ? <span className="sleep-dot"/> : tab.suspended ? <Pause size={11}/> : tab.url === START ? <Sparkles size={13}/> : hostOf(tab.url).slice(0, 1).toUpperCase()}</span>
               <span className="tab-label">{tab.title || "Neuer Tab"}</span>
-              {tab.pinned && <LockKeyhole size={11} className="pin-indicator"/>}
             </button>
+            <button type="button" className={"tab-important" + (tab.pinned ? " selected" : "")} aria-label={tab.pinned ? "Wichtigen Tab lösen" : "Tab als wichtig markieren"} aria-pressed={tab.pinned} title={tab.pinned ? "Wichtigen Tab lösen" : isYouTubeHost(tab.url) ? "YouTube-Upload schützen" : "Tab als wichtig markieren"} onClick={() => void toggleImportantTab(tab.id)}><LockKeyhole size={11}/></button>
             <button type="button" className="tab-close" aria-label="Tab schließen" onClick={() => void closeTab(tab.id)}><X size={13}/></button>
           </div>)}
         </div>
@@ -780,7 +793,8 @@ export default function App() {
       </section>}
       {!isStart && activeTab?.sleeping && <div className="sleeping-card"><div className="sleep-glyph"><Compass size={20}/></div><strong>{pageTitle} ruht gerade</strong><span>Beim Wechsel wird die Seite erneut geladen. Nicht gespeicherte Seitenzustände können verloren sein.</span><button type="button" onClick={() => void activateTab(activeTab.id)}>Seite laden <ArrowRight size={15}/></button></div>}
       {panel === "more" && <section className="floating-panel more-panel"><div className="panel-title"><span>VELOCE</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
-        <button type="button" onClick={() => { const tab = activeTab; if (tab) void invoke<boolean>("toggle_pin", { id: tab.id }).then((pinned) => setTabs((current) => current.map((item) => item.id === tab.id ? { ...item, pinned } : item))).catch((reason) => report(String(reason))); }}><Bookmark size={16}/>{activeTab?.pinned ? "Tab lösen" : "Tab anheften"}</button>
+        <button type="button" disabled={!activeTab} onClick={() => activeTab && void toggleImportantTab(activeTab.id)}><LockKeyhole size={16}/>{activeTab?.pinned ? "Wichtigen Tab lösen" : isYouTubeHost(activeTab?.url ?? "") ? "YouTube-Upload schützen" : "Tab als wichtig markieren"}</button>
+        {activeTab && isYouTubeHost(activeTab.url) && <p className="menu-footnote">Schützt den YouTube- oder Studio-Tab vor automatischem Schlafen und Verwerfen während eines Uploads. Die Website selbst kann Uploads weiterhin abbrechen.</p>}
         <button type="button" onClick={() => void showPanel("settings")}><Settings2 size={16}/>Einstellungen</button>
         {IS_WINDOWS_RUNTIME && <button type="button" onClick={() => void showPanel("settings", "updates")}><RefreshCw size={16}/>Updates{updates.result.kind === "available" && <span className="shortcut-hint">Verfügbar</span>}</button>}
         <button type="button" onClick={() => void showPanel("downloads")}><Download size={16}/>Downloads</button>
