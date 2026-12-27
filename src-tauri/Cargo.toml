@@ -1,6 +1,6 @@
 [package]
 name = "veloce-browser"
-version = "0.1.30"
+version = "0.1.31"
 description = "Veloce Browser"
 authors = ["Veloce"]
 edition = "2021"
@@ -31,4 +31,11 @@ sha2 = "0.11"
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-android-tabs = { path = "plugins/android-tabs" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# These are the same GTK/WebKitGTK bindings used by Tauri/Wry.  They are only
+# linked in the Linux build so the native sibling WebViews can be reordered
+# when an in-window Veloce panel is open.
+gtk = { version = "0.18", features = ["v3_24"] }
+webkit2gtk = { version = "2", features = ["v2_40"] }
 

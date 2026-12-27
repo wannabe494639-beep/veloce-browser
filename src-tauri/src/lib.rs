@@ -97,6 +97,77 @@ const TRACKING_DOMAINS: &[&str] = &[
     "outbrain.com",
 ];
 
+// WebKitGTK does not load Chrome extensions. Linux therefore gets an explicit
+// page-level fallback in addition to the top-level navigation check below. It
+// only targets well-known advertising/telemetry hosts and is deliberately not
+// presented as uBlock Origin or as a complete request firewall. The flag is
+// changed at runtime when the privacy setting changes.
+#[cfg(target_os = "linux")]
+const LINUX_CONTENT_FILTER_SCRIPT: &str = r#"(() => {
+  if (window.__veloceLinuxFilterInstalled) return;
+  window.__veloceLinuxFilterInstalled = true;
+  const blocked = new Set([
+    'adservice.google.com', 'doubleclick.net', 'google-analytics.com',
+    'googlesyndication.com', 'googletagmanager.com', 'scorecardresearch.com',
+    'taboola.com', 'outbrain.com', 'adnxs.com', 'adsrvr.org',
+    'amazon-adsystem.com', 'criteo.com', 'connect.facebook.net'
+  ]);
+  const hostBlocked = (host) => {
+    const value = String(host || '').toLowerCase().replace(/^www\\./, '');
+    return [...blocked].some((domain) => value === domain || value.endsWith('.' + domain));
+  };
+  const toUrl = (value) => {
+    try { return new URL(typeof value === 'string' ? value : value?.url || value, location.href); }
+    catch (_) { return null; }
+  };
+  const isBlocked = (value) => {
+    if (window.__veloceLinuxFilterEnabled !== true) return false;
+    const url = toUrl(value);
+    return Boolean(url && (url.protocol === 'http:' || url.protocol === 'https:') && hostBlocked(url.hostname));
+  };
+  const originalFetch = window.fetch?.bind(window);
+  if (originalFetch) window.fetch = (input, init) =>
+    isBlocked(input) ? Promise.reject(new TypeError('Veloce Linux content filter blocked the request')) : originalFetch(input, init);
+  const originalOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+    if (isBlocked(url)) { this.__veloceBlocked = true; return originalOpen.call(this, method, 'about:blank', ...rest); }
+    return originalOpen.call(this, method, url, ...rest);
+  };
+  const originalSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function(body) {
+    if (this.__veloceBlocked) { try { this.abort(); } catch (_) {} return; }
+    return originalSend.call(this, body);
+  };
+  const originalBeacon = navigator.sendBeacon?.bind(navigator);
+  if (originalBeacon) navigator.sendBeacon = (url, data) => isBlocked(url) ? false : originalBeacon(url, data);
+  const scan = (root) => {
+    if (!(root instanceof Element)) return;
+    const candidates = root.matches('[src],[href]') ? [root] : [...root.querySelectorAll?.('[src],[href]') || []];
+    for (const element of candidates) {
+      if (isBlocked(element.getAttribute('src') || element.getAttribute('href'))) element.remove();
+    }
+  };
+  new MutationObserver((records) => records.forEach((record) => record.addedNodes.forEach(scan)))
+    .observe(document.documentElement || document, {subtree: true, childList: true});
+})();"#;
+
+#[cfg(target_os = "linux")]
+fn linux_content_filter_script(enabled: bool) -> String {
+    format!(
+        "window.__veloceLinuxFilterEnabled = {};\n{}",
+        if enabled { "true" } else { "false" },
+        LINUX_CONTENT_FILTER_SCRIPT
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn linux_content_filter_toggle_script(enabled: bool) -> String {
+    format!(
+        "window.__veloceLinuxFilterEnabled = {}; void 0;",
+        if enabled { "true" } else { "false" }
+    )
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BrowserTab {
@@ -269,6 +340,47 @@ fn pending_extensions() -> Vec<ExtensionStatus> {
     ]
 }
 
+#[cfg(target_os = "linux")]
+fn linux_extension_statuses(enabled: bool) -> Vec<ExtensionStatus> {
+    let mut statuses = pending_extensions()
+        .into_iter()
+        .map(|mut status| {
+            status.detail = match status.key.as_str() {
+                "ublock-origin-lite" => "uBlock Origin Lite ist eine Chromium-Erweiterung und wird von WebKitGTK nicht geladen. Veloce nutzt stattdessen den Linux-Nativschutz; dies ist keine uBlock-Installation.".into(),
+                "sponsorblock" => "SponsorBlock benötigt Chrome-Erweiterungs-APIs und ist unter WebKitGTK nicht aktiv. Eine Linux-Seitenskript-Integration ist in diesem Build nicht vorgetäuscht.".into(),
+                _ => "Unter WebKitGTK nicht verfügbar.".into(),
+            };
+            status
+        })
+        .collect::<Vec<_>>();
+    statuses.push(ExtensionStatus {
+        key: "veloce-linux-filter".into(),
+        id: String::new(),
+        name: "Veloce Linux-Nativschutz".into(),
+        bundled_version: "0.1".into(),
+        installed: true,
+        enabled,
+        removable: false,
+        detail: if enabled {
+            "Aktiv: lokale WebKitGTK-Seitenfilterung für bekannte Werbe- und Tracking-Hosts. Kein Chrome-Erweiterungs- oder uBlock-Kompatibilitätsversprechen.".into()
+        } else {
+            "Installiert, aber in den Datenschutzeinstellungen deaktiviert.".into()
+        },
+    });
+    statuses
+}
+
+fn initial_extension_statuses() -> Vec<ExtensionStatus> {
+    #[cfg(target_os = "linux")]
+    {
+        return linux_extension_statuses(true);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        pending_extensions()
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SavedSession {
@@ -377,7 +489,7 @@ impl Default for AppState {
             height: Arc::new(Mutex::new(860.0)),
             chrome_height: Arc::new(Mutex::new(96.0)),
             settings: Arc::new(Mutex::new(BrowserSettings::default())),
-            extension_status: Arc::new(Mutex::new(pending_extensions())),
+            extension_status: Arc::new(Mutex::new(initial_extension_statuses())),
             downloads: Arc::new(Mutex::new(Vec::new())),
             extension_attempted: Arc::new(Mutex::new(false)),
             memory_target_supported: Arc::new(Mutex::new(None)),
@@ -762,6 +874,29 @@ fn reorder_shell_webview(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn reorder_shell_webview(
+    platform: &tauri::webview::PlatformWebview,
+    above_pages: bool,
+) -> Result<(), String> {
+    use gtk::prelude::*;
+
+    // Tauri/Wry puts every child WebKitGTK view in the same GTK container.
+    // CSS z-index cannot cross that native boundary; reorder the shell widget
+    // itself so settings/download menus remain clickable above page views.
+    let shell = platform.inner();
+    let shell_widget: gtk::Widget = shell.clone().upcast();
+    let parent = shell_widget
+        .parent()
+        .ok_or_else(|| "Das GTK-Elternfenster der Veloce-Oberfläche wurde nicht gefunden.".to_string())?;
+    let container = parent
+        .downcast::<gtk::Container>()
+        .map_err(|_| "Das GTK-Elternfenster unterstützt keine native Reihenfolge.".to_string())?;
+    let last = container.children().len().saturating_sub(1) as i32;
+    container.reorder_child(&shell_widget, if above_pages { last } else { 0 });
+    Ok(())
+}
+
 fn set_panel_overlay_blocking(
     app: AppHandle<Wry>,
     state: AppState,
@@ -801,6 +936,21 @@ fn set_panel_overlay_blocking(
                 }
             })
             .map_err(|error| format!("Native Browseroberfläche konnte nicht angeordnet werden: {error}"))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let callback_app = app.clone();
+        shell
+            .with_webview(move |platform| {
+                if let Err(error) = reorder_shell_webview(&platform, enabled) {
+                    let _ = callback_app.emit(
+                        "veloce-native-error",
+                        format!("Linux-Browseroberfläche konnte nicht über dem Seiteninhalt angeordnet werden: {error}"),
+                    );
+                }
+            })
+            .map_err(|error| format!("Native Linux-Browseroberfläche konnte nicht angeordnet werden: {error}"))?;
     }
 
     #[cfg(not(target_os = "android"))]
@@ -2808,8 +2958,12 @@ fn add_custom_extension_blocking(
 }
 
 #[cfg(all(not(windows), not(target_os = "android")))]
-fn get_extensions_blocking(_app: AppHandle<Wry>) -> Result<Vec<ExtensionStatus>, String> {
-    Err("WebView2-Erweiterungen werden derzeit nur im Windows-Build unterstützt.".into())
+fn get_extensions_blocking(app: AppHandle<Wry>) -> Result<Vec<ExtensionStatus>, String> {
+    let enabled = app
+        .try_state::<AppState>()
+        .and_then(|state| state.settings.lock().ok().map(|settings| settings.tracking_protection))
+        .unwrap_or(true);
+    Ok(linux_extension_statuses(enabled))
 }
 
 #[cfg(target_os = "android")]
@@ -2823,33 +2977,61 @@ fn get_extensions_blocking(_app: AppHandle<Wry>) -> Result<Vec<ExtensionStatus>,
         .collect())
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "android")))]
 fn set_extension_enabled_blocking(
     _app: AppHandle<Wry>,
     _id: String,
     _enabled: bool,
 ) -> Result<(), String> {
-    Err("WebView2-Erweiterungen werden derzeit nur im Windows-Build unterstützt.".into())
+    Err("Chrome-Erweiterungen werden unter WebKitGTK nicht unterstützt. Aktiviere oder deaktiviere den Veloce Linux-Nativschutz unter Datenschutz.".into())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+fn set_extension_enabled_blocking(
+    _app: AppHandle<Wry>,
+    _id: String,
+    _enabled: bool,
+) -> Result<(), String> {
+    Err("Android System WebView unterstützt keine Chrome-Erweiterungen.".into())
+}
+
+#[cfg(all(not(windows), not(target_os = "android")))]
 fn remove_extension_blocking(_app: AppHandle<Wry>, _id: String) -> Result<(), String> {
-    Err("WebView2-Erweiterungen werden derzeit nur im Windows-Build unterstützt.".into())
+    Err("Chrome-Erweiterungen können unter WebKitGTK nicht entfernt werden; der Linux-Nativschutz ist Teil von Veloce.".into())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+fn remove_extension_blocking(_app: AppHandle<Wry>, _id: String) -> Result<(), String> {
+    Err("Android System WebView unterstützt keine Chrome-Erweiterungen.".into())
+}
+
+#[cfg(all(not(windows), not(target_os = "android")))]
 fn add_custom_extension_blocking(
     _app: AppHandle<Wry>,
     _path: String,
     _expected_name: String,
     _expected_version: String,
 ) -> Result<ExtensionStatus, String> {
-    Err("WebView2-Erweiterungen werden derzeit nur im Windows-Build unterstützt.".into())
+    Err("Eigene Chrome-Erweiterungen können unter WebKitGTK nicht installiert werden. Nutze den integrierten Linux-Nativschutz oder eine ausdrücklich unterstützte WebKit-Erweiterung.".into())
+}
+
+#[cfg(target_os = "android")]
+fn add_custom_extension_blocking(
+    _app: AppHandle<Wry>,
+    _path: String,
+    _expected_name: String,
+    _expected_version: String,
+) -> Result<ExtensionStatus, String> {
+    Err("Android System WebView unterstützt keine Chrome-Erweiterungen.".into())
 }
 
 #[cfg(all(not(windows), not(target_os = "android")))]
-fn install_bundled_extensions(_app: &AppHandle<Wry>) -> Result<Vec<ExtensionStatus>, String> {
-    Err("uBlock Origin Lite und SponsorBlock werden in diesem Build nur über die Windows-WebView2-Erweiterungs-API unterstützt.".into())
+fn install_bundled_extensions(app: &AppHandle<Wry>) -> Result<Vec<ExtensionStatus>, String> {
+    let enabled = app
+        .try_state::<AppState>()
+        .and_then(|state| state.settings.lock().ok().map(|settings| settings.tracking_protection))
+        .unwrap_or(true);
+    Ok(linux_extension_statuses(enabled))
 }
 
 #[cfg(target_os = "android")]
@@ -3621,6 +3803,7 @@ fn create_webview(app: &AppHandle<Wry>, state: &AppState, tab: &BrowserTab) -> R
             hide_youtube_interruptions,
             password_autosave,
             resume_video_playback,
+            tracking_protection,
         ) = state
             .settings
             .lock()
@@ -3630,11 +3813,14 @@ fn create_webview(app: &AppHandle<Wry>, state: &AppState, tab: &BrowserTab) -> R
                     settings.youtube_hide_interruptions,
                     settings.password_autosave,
                     settings.resume_video_playback,
+                    settings.tracking_protection,
                 )
             })
-            .unwrap_or((true, true, true, true));
+            .unwrap_or((true, true, true, true, true));
+        #[cfg(not(target_os = "linux"))]
+        let _ = tracking_protection;
         let builder = WebviewBuilder::new(tab.id.clone(), WebviewUrl::External(url))
-            .browser_extensions_enabled(true)
+            .browser_extensions_enabled(cfg!(windows))
             .initialization_script(MEDIA_ACTIVITY_SCRIPT)
             .initialization_script(youtube_settings_script(
                 youtube_video_fill,
@@ -3804,6 +3990,8 @@ fn create_webview(app: &AppHandle<Wry>, state: &AppState, tab: &BrowserTab) -> R
                 }
                 emit_tabs(&app_title, &state);
             });
+        #[cfg(target_os = "linux")]
+        let builder = builder.initialization_script(linux_content_filter_script(tracking_protection));
         #[cfg(windows)]
         let builder = builder.with_environment(shared_webview2_environment(app, state)?);
         let view = window
@@ -5195,6 +5383,9 @@ fn save_settings_blocking(
     #[cfg(target_os = "android")]
     let tracking_protection_changed =
         previous_settings.tracking_protection != settings.tracking_protection;
+    #[cfg(target_os = "linux")]
+    let tracking_protection_changed =
+        previous_settings.tracking_protection != settings.tracking_protection;
     write_json(&app_dir(&app)?.join("settings.json"), &settings)?;
     *state
         .settings
@@ -5210,6 +5401,18 @@ fn save_settings_blocking(
         app.android_tabs()
             .set_tracking_protection(settings.tracking_protection)
             .map_err(|error| format!("Android-Schutz konnte nicht aktualisiert werden: {error}"))?;
+    }
+    #[cfg(target_os = "linux")]
+    if tracking_protection_changed {
+        let script = linux_content_filter_toggle_script(settings.tracking_protection);
+        for tab in &tabs {
+            if let Some(view) = app.get_webview(&tab.id) {
+                view.eval(script.clone()).map_err(|error| {
+                    format!("Linux-Nativschutz konnte für Tab {} nicht umgestellt werden: {error}", tab.id)
+                })?;
+            }
+        }
+        publish_extension_status(&app, &state, linux_extension_statuses(settings.tracking_protection));
     }
     let active_id = state
         .active_id

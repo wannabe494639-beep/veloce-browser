@@ -28,9 +28,9 @@ The current Rust tracker rule runs before a **top-level navigation** proceeds. I
 |---|---|---|
 | Windows | WebView2 / Chromium | WebView2 resource-request event adapter, redirect/response policy, lifecycle and filter-list updates |
 | macOS | WKWebView / WebKit | WebKit content-rule lists with compiled, versioned rule assets |
-| Linux | WebKitGTK | WebKitGTK content-filter API and distribution/version capability checks |
+| Linux | WebKitGTK 4.1 | Top-level tracker policy plus an explicitly limited local page-level fallback; distribution/version capability checks |
 
-The Chrome Web Store depends on Chromium extension APIs that are not part of WKWebView or WebKitGTK. A one-click Chrome Web Store promise is therefore incompatible with this system-WebView architecture. Supporting it would require a Chromium/CEF runtime across all supported OSes, its security-update pipeline, and extension-policy review. This baseline deliberately has no fake “installed” status.
+The Chrome Web Store depends on Chromium extension APIs that are not part of WKWebView or WebKitGTK. A one-click Chrome Web Store promise is therefore incompatible with this system-WebView architecture. Supporting it would require a Chromium/CEF runtime across all supported OSes, its security-update pipeline, and extension-policy review. Linux reports the bundled Chromium extensions as unavailable and exposes the limited Veloce Linux-Nativschutz instead; it does not fabricate an “installed” uBlock/SponsorBlock status.
 
 Passwords require a separate security design and OS-backed secret storage (Windows Credential Manager/DPAPI, macOS Keychain, Linux Secret Service/libsecret), threat-model review, migration/backup behavior, and security tests. No plaintext or demo password vault is included. SponsorBlock also requires a clearly disclosed connection to its service and opt-in handling of video IDs; that feature is not included in this baseline.
 

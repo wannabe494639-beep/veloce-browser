@@ -4044,8 +4044,9 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "veloce-browser"
-version = "0.1.30"
+version = "0.1.31"
 dependencies = [
+ "gtk",
  "reqwest",
  "semver",
  "serde",
@@ -4057,6 +4058,7 @@ dependencies = [
  "tempfile",
  "url",
  "uuid",
+ "webkit2gtk",
  "webview2-com",
  "windows",
 ]
