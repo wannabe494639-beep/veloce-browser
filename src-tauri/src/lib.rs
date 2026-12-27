@@ -180,6 +180,8 @@ struct BrowserSettings {
     resume_video_playback: bool,
     theme: String,
     design: String,
+    glass_intensity: u8,
+    glass_tint: String,
     language: String,
     control_style: String,
     accent_color: String,
@@ -218,6 +220,8 @@ impl Default for BrowserSettings {
             resume_video_playback: true,
             theme: "graphite".into(),
             design: "new".into(),
+            glass_intensity: 45,
+            glass_tint: "neutral".into(),
             language: "de".into(),
             control_style: "checkbox".into(),
             accent_color: "violet".into(),
@@ -1050,6 +1054,47 @@ fn register_default_browser_blocking() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn register_default_browser_linux() -> Result<(), String> {
+    use std::process::Command;
+    const DESKTOP: &str = "veloce-browser.desktop";
+    let mut candidates = vec![PathBuf::from("/usr/share/applications").join(DESKTOP)];
+    if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
+        candidates.push(PathBuf::from(data_home).join("applications").join(DESKTOP));
+    } else if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join(".local/share/applications").join(DESKTOP));
+    }
+    let desktop = candidates.iter().find(|candidate| candidate.is_file())
+        .ok_or("Veloce wurde nicht als Linux-Desktop-Anwendung gefunden. Installiere zuerst das DEB- oder RPM-Paket; ein nicht integriertes AppImage kann hier nicht als Standardbrowser gesetzt werden.")?;
+    let entry = fs::read_to_string(desktop)
+        .map_err(|error| format!("Veloce-Desktop-Datei konnte nicht gelesen werden: {error}"))?;
+    if !entry.lines().any(|line| line.starts_with("Exec=") && line.contains("%u"))
+        || !entry.lines().any(|line| line.starts_with("MimeType=") && line.contains("x-scheme-handler/http;") && line.contains("x-scheme-handler/https;")) {
+        return Err("Die installierte Veloce-Desktop-Datei kann HTTP-/HTTPS-Links nicht zuverlässig übernehmen. Installiere die aktuelle Veloce-Version erneut.".into());
+    }
+    let status = Command::new("xdg-mime")
+        .args(["default", DESKTOP, "x-scheme-handler/http", "x-scheme-handler/https"])
+        .status()
+        .map_err(|error| format!("xdg-mime ist für die Standardbrowser-Auswahl nicht verfügbar: {error}"))?;
+    if !status.success() {
+        return Err("Linux hat die HTTP-/HTTPS-Zuordnung für Veloce abgelehnt.".into());
+    }
+    // Desktop environments may keep an additional browser preference.
+    let _ = Command::new("xdg-settings")
+        .args(["set", "default-web-browser", DESKTOP])
+        .status();
+    for scheme in ["http", "https"] {
+        let output = Command::new("xdg-mime")
+            .args(["query", "default", &format!("x-scheme-handler/{scheme}")])
+            .output()
+            .map_err(|error| format!("Linux-Standardbrowser konnte nicht geprüft werden: {error}"))?;
+        if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != DESKTOP {
+            return Err(format!("Linux hat Veloce nicht als Standard für {scheme.to_uppercase()} bestätigt. Prüfe die Standard-Apps in deiner Desktop-Umgebung."));
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 #[allow(unused_variables)]
 async fn register_default_browser(app: AppHandle<Wry>) -> Result<(), String> {
@@ -1066,7 +1111,11 @@ async fn register_default_browser(app: AppHandle<Wry>) -> Result<(), String> {
                 format!("Android-Standardbrowserauswahl konnte nicht geöffnet werden: {error}")
             });
     }
-    #[cfg(all(not(windows), not(target_os = "android")))]
+    #[cfg(target_os = "linux")]
+    {
+        return run_blocking(register_default_browser_linux).await;
+    }
+    #[cfg(all(not(windows), not(target_os = "android"), not(target_os = "linux")))]
     {
         Err(
             "Die Standardbrowser-Registrierung ist in diesem Build nur für Windows eingerichtet."
@@ -5107,6 +5156,12 @@ fn save_settings_blocking(
     if !["new", "classic", "dark_side", "liquid_glass"].contains(&settings.design.as_str()) {
         return Err("Dieses Design ist ungültig.".into());
     }
+    if settings.glass_intensity > 100 {
+        return Err("Die Glasintensität muss zwischen 0 und 100 liegen.".into());
+    }
+    if !["neutral", "warm", "violet"].contains(&settings.glass_tint.as_str()) {
+        return Err("Dieser Glasfarbton ist ungültig.".into());
+    }
     if !["de", "en"].contains(&settings.language.as_str()) {
         return Err("Diese Sprache ist ungültig.".into());
     }
@@ -5470,12 +5525,16 @@ mod tests {
         assert!(settings.youtube_video_fill);
         assert_eq!(settings.language, "de");
         assert_eq!(settings.control_style, "checkbox");
+        assert_eq!(settings.glass_intensity, 45);
+        assert_eq!(settings.glass_tint, "neutral");
     }
 
     #[test]
     fn appearance_and_language_choices_survive_settings_round_trip() {
         let settings = BrowserSettings {
             design: "liquid_glass".into(),
+            glass_intensity: 80,
+            glass_tint: "warm".into(),
             language: "en".into(),
             control_style: "switch".into(),
             ..BrowserSettings::default()
@@ -5483,6 +5542,8 @@ mod tests {
         let serialized = serde_json::to_string(&settings).unwrap();
         let restored: BrowserSettings = serde_json::from_str(&serialized).unwrap();
         assert_eq!(restored.design, "liquid_glass");
+        assert_eq!(restored.glass_intensity, 80);
+        assert_eq!(restored.glass_tint, "warm");
         assert_eq!(restored.language, "en");
         assert_eq!(restored.control_style, "switch");
     }

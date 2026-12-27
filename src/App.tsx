@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useApplicationUpdates } from "./updates";
@@ -30,6 +30,8 @@ type SettingsData = {
   resumeVideoPlayback: boolean;
   theme: "graphite" | "oled";
   design: "new" | "classic" | "dark_side" | "liquid_glass";
+  glassIntensity: number;
+  glassTint: "neutral" | "warm" | "violet";
   language: "de" | "en";
   controlStyle: "checkbox" | "switch" | "button";
   accentColor: "violet" | "cyan" | "orange" | "green";
@@ -98,7 +100,7 @@ const DEFAULT_SETTINGS: SettingsData = {
   performanceProfile: "balanced", memorySaver: true,
   hardwareAcceleration: true, restoreSession: true, passwordAutosave: true,
   resumeVideoPlayback: true,
-  theme: "graphite", design: "new", language: "de", controlStyle: "checkbox", accentColor: "violet", youtubeVideoFill: true,
+  theme: "graphite", design: "new", glassIntensity: 45, glassTint: "neutral", language: "de", controlStyle: "checkbox", accentColor: "violet", youtubeVideoFill: true,
   youtubeHideInterruptions: true,
 };
 
@@ -162,6 +164,8 @@ export default function App() {
   const [shortcutUrl, setShortcutUrl] = useState("");
   const draggedShortcutId = useRef<string | null>(null);
   const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
+  const [glassPreview, setGlassPreview] = useState(DEFAULT_SETTINGS.glassIntensity);
+  useEffect(() => { setGlassPreview(settings.glassIntensity); }, [settings.glassIntensity]);
   useEffect(() => { document.documentElement.lang = settings.language; }, [settings.language]);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatus[]>([]);
   const [checkingExtensions, setCheckingExtensions] = useState(false);
@@ -511,9 +515,9 @@ export default function App() {
   const configureDefaultBrowser = useCallback(async () => {
     try {
       await invoke("register_default_browser");
-      showToast("Windows-Einstellungen geöffnet — Veloce dort als Browser auswählen");
+      showToast(IS_WINDOWS_RUNTIME ? "Windows-Einstellungen geöffnet — Veloce dort als Browser auswählen" : IS_ANDROID_RUNTIME ? "Android-Standardbrowserauswahl geöffnet" : "Veloce ist für HTTP- und HTTPS-Links als Standard gesetzt");
     } catch (reason) {
-      report(`Windows-Standardbrowser konnte nicht eingerichtet werden: ${String(reason)}`);
+      report(`Standardbrowser konnte nicht eingerichtet werden: ${String(reason)}`);
     }
   }, [report, showToast]);
 
@@ -775,7 +779,7 @@ export default function App() {
   };
   const sectionName = (key: (typeof SETTING_SECTIONS)[number][0], label: string) => settings.language === "en" ? englishSectionNames[key] : label;
 
-  return <main data-theme={settings.theme} data-design={settings.design} data-language={settings.language} data-control-style={settings.controlStyle} data-accent={settings.accentColor} data-address-position={IS_ANDROID_RUNTIME ? settings.addressBarPosition : "top"} className={"app-shell" + (settings.reduceMotion ? " reduce-motion" : "") + (videoFullscreen ? " video-fullscreen" : "") + (!isStart ? " page-active" : "") + (panel ? " panel-overlay-open" : "")}>
+  return <main data-theme={settings.theme} data-design={settings.design} data-glass-tint={settings.glassTint} data-language={settings.language} data-control-style={settings.controlStyle} data-accent={settings.accentColor} data-address-position={IS_ANDROID_RUNTIME ? settings.addressBarPosition : "top"} style={{"--glass-alpha": (1 - glassPreview * 0.0042).toFixed(3), "--glass-blur": `${Math.round(glassPreview * 0.16)}px`} as CSSProperties} className={"app-shell" + (settings.reduceMotion ? " reduce-motion" : "") + (videoFullscreen ? " video-fullscreen" : "") + (!isStart ? " page-active" : "") + (panel ? " panel-overlay-open" : "")}>
     <div ref={chromeRef} className="chrome">
       <div className="tabs-row">
         <button className="brand" type="button" onClick={() => void navigate(START)} aria-label="Veloce Startseite"><Logo/><span>Veloce</span></button>
@@ -933,12 +937,16 @@ export default function App() {
               <div className="restart-note">{t("Google-Konto-Synchronisierung ist nicht in Veloce integriert. Google-Passwörter lassen sich auf passwords.google.com verwalten; WebView2 speichert und synchronisiert sie nicht automatisch mit diesem Konto.", "Google account sync is not integrated into Veloce. You can manage Google passwords at passwords.google.com; WebView2 does not automatically sync them with this account.")}</div>
               <label className="setting-row"><span><strong>{t("Letzte Tabs beim Start wiederherstellen", "Restore previous tabs on startup")}</strong><small>{t("Speichert Tab-Adressen und stellt sie beim nächsten Start wieder her. YouTube-Videoseiten werden dabei durch die YouTube-Startseite ersetzt.", "Saves tab addresses and restores them on the next launch. YouTube video pages are replaced by the YouTube home page.")}</small></span><input type="checkbox" checked={settings.restoreSession} onChange={(event) => changeSettings({restoreSession:event.target.checked})}/></label>
               <button type="button" className="extension-check" onClick={() => void configureDefaultBrowser()}><Globe2 size={14}/>{t("Als Standardbrowser festlegen", "Set as default browser")}</button>
-              <div className="restart-note">Veloce wird bei der Installation für HTTP- und HTTPS-Links registriert. Diese Schaltfläche öffnet direkt die Windows-Seite für Veloce. Wähle dort „Als Standard festlegen“ oder Veloce im Windows-Dialog „App zum Öffnen dieses Links auswählen“. Windows bestätigt die Auswahl; Veloce ändert sie nicht selbst.</div>
+              <div className="restart-note">{IS_WINDOWS_RUNTIME ? "Veloce wird bei der Installation für HTTP- und HTTPS-Links registriert. Diese Schaltfläche öffnet die Windows-Seite für Standard-Apps; die Auswahl bestätigt Windows." : IS_ANDROID_RUNTIME ? "Android öffnet die Systemauswahl für den Standardbrowser. Bestätige Veloce dort selbst." : "Unter Linux benötigt diese Aktion das installierte DEB- oder RPM-Paket. Sie setzt HTTP und HTTPS über xdg-mime und prüft die Zuordnung; manche Desktop-Umgebungen verlangen zusätzlich eine Auswahl in ihren Systemeinstellungen. Ein nicht integriertes AppImage wird nicht automatisch registriert."}</div>
               <div className="capability-note"><Compass size={16}/><span><strong>Lokales Profil</strong><small>Veloce speichert Einstellungen und Sitzung im lokalen App-Datenordner. Das Profil kann unabhängig vom Browserfenster weiter WebView2-Prozesse verwenden.</small></span></div>
             </>}
             {settingsSection === "appearance" && <>
               <h2>{t("Aussehen", "Appearance")}</h2>
               <label className="setting-row"><span><strong>Design</strong><small>{t("Liquid Glass nutzt ruhige transparente Flächen mit dezentem Licht; die anderen Designs bleiben erhalten.", "Liquid Glass uses calm translucent surfaces and subtle light; the other designs remain available.")}</small></span><select value={settings.design} onChange={(event) => changeSettings({design:event.target.value as SettingsData["design"]})}><option value="liquid_glass">Liquid Glass</option><option value="dark_side">Dark Side</option><option value="new">{t("Neu", "New")}</option><option value="classic">{t("Klassisch", "Classic")}</option></select></label>
+              {settings.design === "liquid_glass" && <>
+                <label className="setting-row"><span><strong>{t("Glasintensität", "Glass intensity")}</strong><small>{t("0 % ist deckend und ruhig; 100 % zeigt den stärksten Glaseffekt. Die Schrift bleibt lesbar.", "0% is opaque and calm; 100% shows the strongest glass effect. Text remains legible.")}</small></span><span className="glass-range"><input type="range" min={0} max={100} step={1} value={glassPreview} onChange={(event) => setGlassPreview(Number(event.target.value))} onPointerUp={(event) => changeSettings({glassIntensity:Number(event.currentTarget.value)})} onKeyUp={(event) => changeSettings({glassIntensity:Number(event.currentTarget.value)})} onBlur={(event) => { if (Number(event.currentTarget.value) !== settings.glassIntensity) changeSettings({glassIntensity:Number(event.currentTarget.value)}); }} aria-label={t("Glasintensität", "Glass intensity")}/><output>{glassPreview} %</output></span></label>
+                <label className="setting-row"><span><strong>{t("Glasfarbton", "Glass tint")}</strong><small>{t("Neutral bleibt nahezu schwarz; Warm und Violett setzen nur einen dezenten Farbstich.", "Neutral stays nearly black; Warm and Violet add only a subtle tint.")}</small></span><select value={settings.glassTint} onChange={(event) => changeSettings({glassTint:event.target.value as SettingsData["glassTint"]})}><option value="neutral">{t("Neutral / Schwarz", "Neutral / black")}</option><option value="warm">{t("Warm", "Warm")}</option><option value="violet">{t("Violett", "Violet")}</option></select></label>
+              </>}
               <label className="setting-row"><span><strong>{t("Darstellung von Ein/Aus-Optionen", "On/off control style")}</strong><small>{t("Ändert nur die Darstellung der Schalter in Veloce; ihre Wirkung bleibt gleich.", "Only changes the appearance of controls in Veloce; their behavior stays the same.")}</small></span><select value={settings.controlStyle} onChange={(event) => changeSettings({controlStyle:event.target.value as SettingsData["controlStyle"]})}><option value="checkbox">{t("Kästchen mit Haken", "Checkbox")}</option><option value="switch">{t("Schiebeschalter", "Switch")}</option><option value="button">{t("Ein/Aus-Schaltfläche", "On/off button")}</option></select></label>
               {IS_ANDROID_RUNTIME && <label className="setting-row"><span><strong>{t("Browserleiste", "Browser bar")}</strong><small>{t("Leiste für die Bedienung mit einer Hand oben oder unten platzieren.", "Place the bar at the top or bottom for one-handed use.")}</small></span><select value={settings.addressBarPosition} onChange={(event) => changeSettings({addressBarPosition:event.target.value as SettingsData["addressBarPosition"]})}><option value="top">{t("Oben", "Top")}</option><option value="bottom">{t("Unten", "Bottom")}</option></select></label>}
               <label className="setting-row"><span><strong>{t("Oberflächenstil", "Surface style")}</strong><small>{t("Graphit nutzt dunkle Grautöne; OLED setzt auf nahezu reines Schwarz.", "Graphite uses dark gray; OLED uses nearly pure black.")}</small></span><select value={settings.theme} onChange={(event) => changeSettings({theme:event.target.value as SettingsData["theme"]})}><option value="graphite">{t("Graphit", "Graphite")}</option><option value="oled">{t("OLED-Schwarz", "OLED black")}</option></select></label>

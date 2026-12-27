@@ -1,3 +1,10 @@
+# 0.1.28
+
+- Rework Liquid Glass as a dark neutral surface without the previous blue cast. Add a persisted 0–100 intensity control and neutral, warm, and subtle violet tints. The Android chrome keeps mobile dimensions in this design.
+- Implement the Linux default browser action for installed DEB/RPM packages. Packages now include a desktop entry declaring HTTP and HTTPS with a `%u` URL argument. The action applies and verifies the user-level associations; non-integrated AppImages report their limitation.
+- Add a Linux CI smoke test that opens a local page in the installed WebKitGTK browser and checks that its JavaScript runs. This does not certify external websites or video codecs.
+- Android layout and control behavior still require a real device or emulator test; no Android runtime fix is claimed in this release beyond the Liquid Glass mobile sizing adjustment.
+
 # 0.1.27
 
 - Add a persisted Liquid Glass interface option alongside New, Classic and Dark Side. The translucent surfaces use fixed gradients and no continuous animation.

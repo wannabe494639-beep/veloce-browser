@@ -256,7 +256,7 @@ jobs:
       - name: Install Linux prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libfuse2 rpm gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-tools
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libfuse2 rpm xvfb xauth gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-tools
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -305,6 +305,10 @@ jobs:
           package_name="$(dpkg-deb --field "$deb_file" Package)"
           dpkg-deb --field "$deb_file" Depends | tee "$deb_dir/requires.txt"
           sudo apt-get install -y "./$deb_file"
+          desktop_file="/usr/share/applications/veloce-browser.desktop"
+          test -f "$desktop_file"
+          grep -Eq '^Exec=.* %u$' "$desktop_file"
+          grep -Fq 'MimeType=x-scheme-handler/http;x-scheme-handler/https;' "$desktop_file"
           dpkg-query --show "$package_name"
           dpkg-query -L "$package_name" > /tmp/veloce-deb-files.txt
           app_bin=""
@@ -316,6 +320,7 @@ jobs:
           test -n "$app_bin"
           ldd "$app_bin" | tee /tmp/veloce-deb-ldd.txt
           if grep -q "not found" /tmp/veloce-deb-ldd.txt; then exit 1; fi
+          node scripts/linux-smoke.mjs "$app_bin"
 
       - name: Verify RPM dependencies and install it in Fedora 45
         shell: bash
@@ -325,13 +330,17 @@ jobs:
           rpm_file="$(find "$rpm_dir" -maxdepth 1 -type f -name '*.rpm' -print -quit)"
           test -n "$rpm_file"
           rpm -qpR "$rpm_file" | tee "$rpm_dir/requires.txt"
-          for package in webkit2gtk4.1 gtk3 libayatana-appindicator-gtk3 openssl-libs gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav; do
+          for package in webkit2gtk4.1 gtk3 libayatana-appindicator-gtk3 openssl-libs xdg-utils gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav; do
             grep -Fq "$package" "$rpm_dir/requires.txt"
           done
           rpm_dir="$(realpath "$rpm_dir")"
           docker run --rm --volume "$rpm_dir:/rpms:ro" fedora:45 bash -lc '
             set -euo pipefail
             dnf install -y /rpms/*.rpm
+            desktop_file="/usr/share/applications/veloce-browser.desktop"
+            test -f "$desktop_file"
+            grep -Eq "^Exec=.* %u$" "$desktop_file"
+            grep -Fq "MimeType=x-scheme-handler/http;x-scheme-handler/https;" "$desktop_file"
             rpm -q veloce-browser webkit2gtk4.1 gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav
             gst-inspect-1.0 libav >/dev/null
             rpm -ql veloce-browser > /tmp/veloce-rpm-files.txt
