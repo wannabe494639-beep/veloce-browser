@@ -180,6 +180,8 @@ struct BrowserSettings {
     resume_video_playback: bool,
     theme: String,
     design: String,
+    language: String,
+    control_style: String,
     accent_color: String,
     #[serde(default = "default_youtube_video_fill")]
     youtube_video_fill: bool,
@@ -216,6 +218,8 @@ impl Default for BrowserSettings {
             resume_video_playback: true,
             theme: "graphite".into(),
             design: "new".into(),
+            language: "de".into(),
+            control_style: "checkbox".into(),
             accent_color: "violet".into(),
             youtube_video_fill: true,
             youtube_hide_interruptions: true,
@@ -5100,8 +5104,14 @@ fn save_settings_blocking(
     if !["graphite", "oled"].contains(&settings.theme.as_str()) {
         return Err("Dieses Erscheinungsbild ist ungültig.".into());
     }
-    if !["new", "classic", "dark_side"].contains(&settings.design.as_str()) {
+    if !["new", "classic", "dark_side", "liquid_glass"].contains(&settings.design.as_str()) {
         return Err("Dieses Design ist ungültig.".into());
+    }
+    if !["de", "en"].contains(&settings.language.as_str()) {
+        return Err("Diese Sprache ist ungültig.".into());
+    }
+    if !["checkbox", "switch", "button"].contains(&settings.control_style.as_str()) {
+        return Err("Diese Schalterdarstellung ist ungültig.".into());
     }
     if !["top", "bottom"].contains(&settings.address_bar_position.as_str()) {
         return Err("Die Position der Browserleiste ist ungültig.".into());
@@ -5458,6 +5468,23 @@ mod tests {
         assert!(settings.hardware_acceleration);
         assert!(settings.restore_session);
         assert!(settings.youtube_video_fill);
+        assert_eq!(settings.language, "de");
+        assert_eq!(settings.control_style, "checkbox");
+    }
+
+    #[test]
+    fn appearance_and_language_choices_survive_settings_round_trip() {
+        let settings = BrowserSettings {
+            design: "liquid_glass".into(),
+            language: "en".into(),
+            control_style: "switch".into(),
+            ..BrowserSettings::default()
+        };
+        let serialized = serde_json::to_string(&settings).unwrap();
+        let restored: BrowserSettings = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(restored.design, "liquid_glass");
+        assert_eq!(restored.language, "en");
+        assert_eq!(restored.control_style, "switch");
     }
 
     #[test]

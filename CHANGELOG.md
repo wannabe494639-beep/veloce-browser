@@ -1,3 +1,11 @@
+# 0.1.27
+
+- Add a persisted Liquid Glass interface option alongside New, Classic and Dark Side. The translucent surfaces use fixed gradients and no continuous animation.
+- Add persisted checkbox, switch and on/off button styles for Veloce settings controls.
+- Add German and English interface selection. German remains the default; the primary browser controls and settings are localized, while some diagnostics and technical help text remain in German.
+- Extend release checks and restrained availability notices to Android and Linux. These platforms open the official release for manual package installation; automatic in-app installation remains Windows-only. No package is downloaded in the background.
+- Android's currently debug-signed APK may not update an existing APK with a different signature. Linux package installation is handled by the user's package manager or AppImage workflow.
+
 # 0.1.26
 
 - Fix Android page height feedback: the native web page now uses the Activity container's measured size instead of the browser shell WebView's reduced height. Reapply layout when that container changes size.

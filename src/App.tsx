@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useWindowsUpdates } from "./updates";
+import { useApplicationUpdates } from "./updates";
 import {
   ArrowLeft, ArrowRight, AudioLines, Bookmark, Check,
   Compass, Download, ExternalLink, Globe2, Home, LockKeyhole,
@@ -29,7 +29,9 @@ type SettingsData = {
   passwordAutosave: boolean;
   resumeVideoPlayback: boolean;
   theme: "graphite" | "oled";
-  design: "new" | "classic" | "dark_side";
+  design: "new" | "classic" | "dark_side" | "liquid_glass";
+  language: "de" | "en";
+  controlStyle: "checkbox" | "switch" | "button";
   accentColor: "violet" | "cyan" | "orange" | "green";
   youtubeVideoFill: boolean;
   youtubeHideInterruptions: boolean;
@@ -96,7 +98,7 @@ const DEFAULT_SETTINGS: SettingsData = {
   performanceProfile: "balanced", memorySaver: true,
   hardwareAcceleration: true, restoreSession: true, passwordAutosave: true,
   resumeVideoPlayback: true,
-  theme: "graphite", design: "new", accentColor: "violet", youtubeVideoFill: true,
+  theme: "graphite", design: "new", language: "de", controlStyle: "checkbox", accentColor: "violet", youtubeVideoFill: true,
   youtubeHideInterruptions: true,
 };
 
@@ -160,6 +162,7 @@ export default function App() {
   const [shortcutUrl, setShortcutUrl] = useState("");
   const draggedShortcutId = useRef<string | null>(null);
   const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
+  useEffect(() => { document.documentElement.lang = settings.language; }, [settings.language]);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatus[]>([]);
   const [checkingExtensions, setCheckingExtensions] = useState(false);
   const [settingsSection, setSettingsSection] = useState<(typeof SETTING_SECTIONS)[number][0]>("general");
@@ -219,8 +222,9 @@ export default function App() {
     }, 1800);
   }, []);
 
-  const updates = useWindowsUpdates(
-    IS_WINDOWS_RUNTIME, settings.autoCheckUpdates, settings.gamingMode || videoFullscreen, showToast,
+  const updates = useApplicationUpdates(
+    IS_WINDOWS_RUNTIME ? "windows" : IS_ANDROID_RUNTIME ? "android" : "linux",
+    settings.autoCheckUpdates, settings.gamingMode || videoFullscreen, settings.language, showToast,
   );
   const updateBusy = updates.result.kind === "checking" || updates.result.kind === "installing"
     || updates.result.kind === "launched";
@@ -764,8 +768,14 @@ export default function App() {
 
   const currentSectionLabel = SETTING_SECTIONS.find(([key]) => key === settingsSection)?.[1] ?? "Allgemein";
   const isBookmarked = Boolean(activeTab && bookmarks.some((bookmark) => bookmark.url === activeTab.url));
+  const t = (de: string, en: string) => settings.language === "en" ? en : de;
+  const englishSectionNames: Record<(typeof SETTING_SECTIONS)[number][0], string> = {
+    general: "General", appearance: "Appearance", tabs: "Tabs", privacy: "Privacy", performance: "Performance",
+    video: "Video & media", extensions: "Extensions", updates: "Updates",
+  };
+  const sectionName = (key: (typeof SETTING_SECTIONS)[number][0], label: string) => settings.language === "en" ? englishSectionNames[key] : label;
 
-  return <main data-theme={settings.theme} data-design={settings.design} data-accent={settings.accentColor} data-address-position={IS_ANDROID_RUNTIME ? settings.addressBarPosition : "top"} className={"app-shell" + (settings.reduceMotion ? " reduce-motion" : "") + (videoFullscreen ? " video-fullscreen" : "") + (!isStart ? " page-active" : "") + (panel ? " panel-overlay-open" : "")}>
+  return <main data-theme={settings.theme} data-design={settings.design} data-language={settings.language} data-control-style={settings.controlStyle} data-accent={settings.accentColor} data-address-position={IS_ANDROID_RUNTIME ? settings.addressBarPosition : "top"} className={"app-shell" + (settings.reduceMotion ? " reduce-motion" : "") + (videoFullscreen ? " video-fullscreen" : "") + (!isStart ? " page-active" : "") + (panel ? " panel-overlay-open" : "")}>
     <div ref={chromeRef} className="chrome">
       <div className="tabs-row">
         <button className="brand" type="button" onClick={() => void navigate(START)} aria-label="Veloce Startseite"><Logo/><span>Veloce</span></button>
@@ -773,25 +783,25 @@ export default function App() {
           {tabs.map((tab) => <div key={tab.id} className={"tab-card" + (tab.id === activeId ? " active" : "")} role="presentation" onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setTabContextMenu({ id: tab.id, x: Math.min(event.clientX, Math.max(8, window.innerWidth - 260)), y: Math.min(event.clientY, Math.max(8, window.innerHeight - 250)) }); }}>
             <button type="button" className="tab-select" role="tab" aria-selected={tab.id === activeId} title={tab.suspended ? `${tab.url} · Hintergrundtab pausiert` : tab.url} onClick={() => void activateTab(tab.id)}>
               <span className="tab-mark">{tab.sleeping ? <span className="sleep-dot"/> : tab.suspended ? <Pause size={11}/> : tab.url === START ? <Sparkles size={13}/> : hostOf(tab.url).slice(0, 1).toUpperCase()}</span>
-              <span className="tab-label">{tab.title || "Neuer Tab"}</span>
+              <span className="tab-label">{tab.title || t("Neuer Tab", "New tab")}</span>
             </button>
-            <button type="button" className="tab-close" aria-label="Tab schließen" onClick={() => void closeTab(tab.id)}><X size={13}/></button>
+            <button type="button" className="tab-close" aria-label={t("Tab schließen", "Close tab")} onClick={() => void closeTab(tab.id)}><X size={13}/></button>
           </div>)}
         </div>
-        <button type="button" className="new-tab" onClick={() => void openTab()} title="Neuer Tab · Ctrl+T" aria-label="Neuer Tab"><Plus size={16}/></button>
+        <button type="button" className="new-tab" onClick={() => void openTab()} title={t("Neuer Tab · Ctrl+T", "New tab · Ctrl+T")} aria-label={t("Neuer Tab", "New tab")}><Plus size={16}/></button>
       </div>
       <div className="toolbar-row">
         <div className="nav-group">
-          <button type="button" aria-label="Zurück" title="Zurück · Alt+←" disabled={!activeTab || isStart} onClick={() => activeId && void invoke("history_move", { id: activeId, direction: "back" }).catch((reason) => report(String(reason)))}><ArrowLeft size={16}/></button>
-          <button type="button" aria-label="Vorwärts" title="Vorwärts · Alt+→" disabled={!activeTab || isStart} onClick={() => activeId && void invoke("history_move", { id: activeId, direction: "forward" }).catch((reason) => report(String(reason)))}><ArrowRight size={16}/></button>
-          <button type="button" aria-label="Neu laden" title="Neu laden · Ctrl+R" disabled={!activeTab || isStart} onClick={() => activeId && void invoke("reload_tab", { id: activeId }).catch((reason) => report(String(reason)))}><RefreshCw size={15}/></button>
-          <button type="button" aria-label="Startseite" title="Startseite" onClick={() => void navigate(START)}><Home size={15}/></button>
+          <button type="button" aria-label={t("Zurück", "Back")} title={t("Zurück · Alt+←", "Back · Alt+←")} disabled={!activeTab || isStart} onClick={() => activeId && void invoke("history_move", { id: activeId, direction: "back" }).catch((reason) => report(String(reason)))}><ArrowLeft size={16}/></button>
+          <button type="button" aria-label={t("Vorwärts", "Forward")} title={t("Vorwärts · Alt+→", "Forward · Alt+→")} disabled={!activeTab || isStart} onClick={() => activeId && void invoke("history_move", { id: activeId, direction: "forward" }).catch((reason) => report(String(reason)))}><ArrowRight size={16}/></button>
+          <button type="button" aria-label={t("Neu laden", "Reload")} title={t("Neu laden · Ctrl+R", "Reload · Ctrl+R")} disabled={!activeTab || isStart} onClick={() => activeId && void invoke("reload_tab", { id: activeId }).catch((reason) => report(String(reason)))}><RefreshCw size={15}/></button>
+          <button type="button" aria-label={t("Startseite", "Home")} title={t("Startseite", "Home")} onClick={() => void navigate(START)}><Home size={15}/></button>
         </div>
         <form className="omnibox" onSubmit={(event) => { event.preventDefault(); void navigate(); }}>
           <span className={"connection-light" + (activeTab?.url.startsWith("https:") ? " secure" : "")}/>
-          <input ref={addressRef} value={address} onChange={(event) => setAddress(event.target.value)} onFocus={(event) => event.currentTarget.select()} placeholder="Adresse oder Suche eingeben" aria-label="Adresse oder Suche" />
+          <input ref={addressRef} value={address} onChange={(event) => setAddress(event.target.value)} onFocus={(event) => event.currentTarget.select()} placeholder={t("Adresse oder Suche eingeben", "Enter address or search")} aria-label={t("Adresse oder Suche", "Address or search")} />
           <span className="omnibox-shortcut">Ctrl + L</span>
-          <button type="submit" className="submit-navigation" aria-label="Öffnen" title="Öffnen"><ArrowRight size={16}/></button>
+          <button type="submit" className="submit-navigation" aria-label={t("Öffnen", "Open")} title={t("Öffnen", "Open")}><ArrowRight size={16}/></button>
         </form>
         <div className="toolbar-actions">
           <button type="button" className={"tool-button download-toggle" + (panel === "downloads" ? " selected" : "")} aria-label="Downloads anzeigen" title="Downloads" onClick={() => void showPanel(panel === "downloads" ? null : "downloads")}>
@@ -802,7 +812,7 @@ export default function App() {
           <button type="button" className="tool-button" aria-label="Zoom verkleinern" title="Zoom verkleinern" onClick={() => void setZoom((activeTab?.zoom ?? 1) - 0.1)}><ZoomOut size={15}/></button>
           <button type="button" className="zoom-value" aria-label="Zoom zurücksetzen" title="Auf 100 % setzen" onClick={() => void setZoom(1)}>{zoomPercent}%</button>
           <button type="button" className="tool-button" aria-label="Zoom vergrößern" title="Zoom vergrößern" onClick={() => void setZoom((activeTab?.zoom ?? 1) + 0.1)}><ZoomIn size={15}/></button>
-          <button type="button" className={"tool-button" + (panel === "more" ? " selected" : "")} aria-label="Weitere Optionen" title="Weitere Optionen" onClick={() => void showPanel(panel === "more" ? null : "more")}><MoreHorizontal size={17}/></button>
+          <button type="button" className={"tool-button" + (panel === "more" ? " selected" : "")} aria-label={t("Weitere Optionen", "More options")} title={t("Weitere Optionen", "More options")} onClick={() => void showPanel(panel === "more" ? null : "more")}><MoreHorizontal size={17}/></button>
         </div>
       </div>
       {loading && <div className="loading-indicator" aria-label="Seite wird geöffnet"/>}
@@ -826,11 +836,11 @@ export default function App() {
       {panel && <button type="button" className="panel-scrim" aria-label="Menü schließen" onClick={() => void showPanel(null)}/>}
       {isStart && <section className="start-page">
         <div className="hero-mark"><Logo/></div>
-        <p className="overline">SCHNELL · FOKUSSIERT · DEINS</p>
-        <h1>Dein Web. Ohne Umwege.</h1>
-        <p className="hero-subtitle">Ein klarer Browser für Arbeit, Spiel und alles dazwischen.</p>
+        <p className="overline">{t("SCHNELL · FOKUSSIERT · DEINS", "FAST · FOCUSED · YOURS")}</p>
+        <h1>{t("Dein Web. Ohne Umwege.", "Your web. Straight ahead.")}</h1>
+        <p className="hero-subtitle">{t("Ein klarer Browser für Arbeit, Spiel und alles dazwischen.", "A focused browser for work, play and everything between.")}</p>
         <form className="start-search" onSubmit={(event) => { event.preventDefault(); void navigate(homeSearch); }}>
-          <Search size={18}/><input value={homeSearch} onChange={(event) => setHomeSearch(event.target.value)} placeholder={`Mit ${settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine[0].toUpperCase() + settings.searchEngine.slice(1)} suchen`} aria-label="Im Web suchen"/><button type="submit" aria-label="Suchen"><ArrowRight size={17}/></button>
+          <Search size={18}/><input value={homeSearch} onChange={(event) => setHomeSearch(event.target.value)} placeholder={`${t("Mit", "Search with")} ${settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine[0].toUpperCase() + settings.searchEngine.slice(1)} ${settings.language === "de" ? "suchen" : ""}`} aria-label={t("Im Web suchen", "Search the web")}/><button type="submit" aria-label={t("Suchen", "Search")}><ArrowRight size={17}/></button>
         </form>
         <div className="quick-links">
           {shortcuts.map((item) => <div key={item.id} className="quick-link" draggable title="Zum Verschieben ziehen" onDragStart={(event) => { draggedShortcutId.current = item.id; event.dataTransfer.setData("text/plain", item.id); event.dataTransfer.effectAllowed = "move"; }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDrop={(event) => { event.preventDefault(); void moveShortcut(event.dataTransfer.getData("text/plain") || item.id); }}>
@@ -840,27 +850,27 @@ export default function App() {
             </button>
             {item.id.startsWith("custom-") && <button className="quick-link-remove" type="button" aria-label={`${item.label} entfernen`} title="Schnellzugriff entfernen" onClick={() => void removeShortcut(item.id)}><X size={12}/></button>}
           </div>)}
-          <button className="quick-link-add" type="button" onClick={() => setShortcutFormOpen((open) => !open)}><Plus size={15}/><span>Hinzufügen</span></button>
+          <button className="quick-link-add" type="button" onClick={() => setShortcutFormOpen((open) => !open)}><Plus size={15}/><span>{t("Hinzufügen", "Add")}</span></button>
         </div>
         {shortcutFormOpen && <form className="shortcut-form" onSubmit={(event) => void addShortcut(event)}>
           <input value={shortcutLabel} onChange={(event) => setShortcutLabel(event.target.value)} maxLength={30} placeholder="Name" aria-label="Name des Schnellzugriffs" required/>
           <input value={shortcutUrl} onChange={(event) => setShortcutUrl(event.target.value)} placeholder="https://beispiel.de" aria-label="Adresse des Schnellzugriffs" required/>
-          <button type="submit">Speichern</button><button type="button" onClick={() => setShortcutFormOpen(false)} aria-label="Abbrechen"><X size={14}/></button>
+          <button type="submit">{t("Speichern", "Save")}</button><button type="button" onClick={() => setShortcutFormOpen(false)} aria-label={t("Abbrechen", "Cancel")}><X size={14}/></button>
         </form>}
-        <div className="start-footer"><span><i/> Native WebView · Tauri + Rust</span><span>Fokus statt Ballast</span></div>
+        <div className="start-footer"><span><i/> Native WebView · Tauri + Rust</span><span>{t("Fokus statt Ballast", "Focus without clutter")}</span></div>
       </section>}
       {!isStart && activeTab?.sleeping && <div className="sleeping-card"><div className="sleep-glyph"><Compass size={20}/></div><strong>{pageTitle} ruht gerade</strong><span>Beim Wechsel wird die Seite erneut geladen. Nicht gespeicherte Seitenzustände können verloren sein.</span><button type="button" onClick={() => void activateTab(activeTab.id)}>Seite laden <ArrowRight size={15}/></button></div>}
       {panel === "more" && <section className="floating-panel more-panel"><div className="panel-title"><span>VELOCE</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
         <button type="button" disabled={!activeTab} onClick={() => activeTab && void toggleImportantTab(activeTab.id)}><LockKeyhole size={16}/>{activeTab?.pinned ? "Wichtigen Tab lösen" : isYouTubeHost(activeTab?.url ?? "") ? "YouTube-Upload schützen" : "Tab als wichtig markieren"}</button>
         {activeTab && isYouTubeHost(activeTab.url) && <p className="menu-footnote">Schützt den YouTube- oder Studio-Tab vor automatischem Schlafen und Verwerfen während eines Uploads. Die Website selbst kann Uploads weiterhin abbrechen.</p>}
-        <button type="button" onClick={() => void showPanel("settings")}><Settings2 size={16}/>Einstellungen</button>
-        {IS_WINDOWS_RUNTIME && <button type="button" onClick={() => void showPanel("settings", "updates")}><RefreshCw size={16}/>Updates{updates.result.kind === "available" && <span className="shortcut-hint">Verfügbar</span>}</button>}
+        <button type="button" onClick={() => void showPanel("settings")}><Settings2 size={16}/>{t("Einstellungen", "Settings")}</button>
+        <button type="button" onClick={() => void showPanel("settings", "updates")}><RefreshCw size={16}/>Updates{updates.result.kind === "available" && <span className="shortcut-hint">Verfügbar</span>}</button>
         <button type="button" onClick={() => void showPanel("downloads")}><Download size={16}/>Downloads</button>
         {IS_ANDROID_RUNTIME && activeTab && <button type="button" onClick={() => void invoke("share_page", { url: activeTab.url, title: activeTab.title || "Veloce" }).then(() => showPanel(null)).catch((reason) => report(`Teilen-Menü konnte nicht geöffnet werden: ${String(reason)}`))}><Share2 size={16}/>Seite teilen</button>}
-        <button type="button" onClick={() => void showPanel("bookmarks")}><Bookmark size={16}/>Lesezeichen</button>
+        <button type="button" onClick={() => void showPanel("bookmarks")}><Bookmark size={16}/>{t("Lesezeichen", "Bookmarks")}</button>
         <button type="button" onClick={openGooglePasswordManager}><LockKeyhole size={16}/>Google Passwortmanager</button>
         <div className="menu-divider"/>
-        <button type="button" onClick={() => void openTab()}><Plus size={16}/>Neuer Tab <span className="shortcut-hint">Ctrl+T</span></button>
+        <button type="button" onClick={() => void openTab()}><Plus size={16}/>{t("Neuer Tab", "New tab")} <span className="shortcut-hint">Ctrl+T</span></button>
         <p className="menu-footnote">Browserdaten bleiben lokal in deinem Veloce-Profil.</p>
       </section>}
       {panel === "bookmarks" && <section className="floating-panel more-panel bookmarks-panel"><div className="panel-title"><span>LESEZEICHEN</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
@@ -874,71 +884,74 @@ export default function App() {
         <p className="menu-footnote">Download-Einträge liegen lokal im Veloce-Profil. „Liste leeren“ löscht nur die Einträge, nicht die Dateien.</p>
       </section>}
       {panel === "settings" && <section className="floating-panel settings-panel">
-        <div className="panel-title"><span>EINSTELLUNGEN · {currentSectionLabel.toUpperCase()}</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
+        <div className="panel-title"><span>{t("EINSTELLUNGEN", "SETTINGS")} · {sectionName(settingsSection, currentSectionLabel).toUpperCase()}</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label={t("Schließen", "Close")}><X size={15}/></button></div>
         <div className="settings-layout">
           <nav className="settings-nav" aria-label="Einstellungskategorien">
-            {SETTING_SECTIONS.map(([key, label]) => <button type="button" key={key} className={settingsSection === key ? "active" : ""} onClick={() => setSettingsSection(key)}>{label}</button>)}
+            {SETTING_SECTIONS.map(([key, label]) => <button type="button" key={key} className={settingsSection === key ? "active" : ""} onClick={() => setSettingsSection(key)}>{sectionName(key, label)}</button>)}
           </nav>
           <div className="settings-content">
             {settingsSection === "updates" && <>
               <h2>Updates</h2>
-              {!IS_WINDOWS_RUNTIME && <div className="update-card"><strong>{IS_ANDROID_RUNTIME ? "Android-APK" : "Linux-Paket"}</strong><small>Quelle: öffentliche GitHub-Releases von Veloce. Ein Update innerhalb der App ist für diese Plattform derzeit nicht eingebaut. Android benötigt für Updates dieselbe Paket-ID und denselben Signaturschlüssel; die derzeitige Test-APK wird mit einem wechselnden Debug-Schlüssel gebaut. Bestehende Daten vor einem Wechsel sichern.</small></div>}
-              {IS_WINDOWS_RUNTIME && <>
+              {!IS_WINDOWS_RUNTIME && <div className="update-card"><strong>{IS_ANDROID_RUNTIME ? "Android APK" : t("Linux-Paket", "Linux package")}</strong><small>{t("Die Suche prüft offizielle GitHub-Releases. Download und Installation erfolgen erst nach deiner Auswahl. Android-Updates benötigen dieselbe Paket-ID und denselben Signaturschlüssel. Die derzeitige Test-APK kann wegen wechselnder Debug-Signaturen ein vorhandenes Paket möglicherweise nicht ersetzen. Linux-Pakete werden mit dem Paketmanager oder als AppImage aktualisiert.", "The check uses official GitHub releases. Download and installation only begin after your choice. Android updates require the same package ID and signing key. The current test APK may not replace an existing build because debug signing keys change. Update Linux packages through the package manager or use the AppImage.")}</small></div>}
               <label className="setting-row">
-                <span><strong>Automatisch nach Updates suchen</strong><small>Prüft einmal pro Start, sobald Veloce eine Minute sichtbar ist. Im Gaming-Modus und im Video-Vollbild pausiert die automatische Suche.</small></span>
+                <span><strong>{t("Automatisch nach Updates suchen", "Check for updates automatically")}</strong><small>{t("Prüft einmal pro Start, sobald Veloce eine Minute sichtbar ist. Im Gaming-Modus und im Video-Vollbild pausiert die automatische Suche.", "Checks once per launch after Veloce has been visible for one minute. Checks pause in gaming mode and video fullscreen.")}</small></span>
                 <input type="checkbox" checked={settings.autoCheckUpdates} onChange={(event) => {
                   void updateSettings({ ...settings, autoCheckUpdates: event.target.checked });
                 }}/>
               </label>
               <div className="update-card">
-                {updates.version && <strong>Installierte Version {updates.version}</strong>}
+                {updates.version && <strong>{t("Installierte Version", "Installed version")} {updates.version}</strong>}
                 <div role="status" aria-live="polite">
-                  {updates.result.kind === "checking" && "Veloce prüft die GitHub-Releases …"}
-                  {updates.result.kind === "current" && "Für Windows ist keine neuere Version verfügbar."}
-                  {updates.result.kind === "available" && `Windows x64 · Version ${updates.result.update.version} verfügbar · ${mib(updates.result.update.size)} · Quelle: GitHub Releases`}
-                  {updates.result.kind === "installing" && "Setup wird heruntergeladen und geprüft …"}
-                  {updates.result.kind === "launched" && "Das geprüfte Setup wurde geöffnet."}
+                  {updates.result.kind === "checking" && t("Veloce prüft die GitHub-Releases …", "Checking GitHub releases …")}
+                  {updates.result.kind === "current" && t("Für diese Plattform ist keine neuere Version verfügbar.", "No newer version is available for this platform.")}
+                  {updates.result.kind === "available" && `${updates.result.update.platform ?? "Windows x64"} · ${t("Version", "version")} ${updates.result.update.version} · ${mib(updates.result.update.size)} · ${t("Quelle", "Source")}: GitHub Releases`}
+                  {updates.result.kind === "installing" && t("Setup wird heruntergeladen und geprüft …", "Downloading and verifying installer …")}
+                  {updates.result.kind === "launched" && t("Das geprüfte Setup wurde geöffnet.", "Verified installer opened.")}
                   {updates.result.kind === "error" && updates.result.message}
-                  {updates.result.kind === "idle" && "Die Suche lädt nur Releaseinformationen von GitHub."}
+                  {updates.result.kind === "idle" && t("Die Suche lädt nur Releaseinformationen von GitHub.", "The check only loads release metadata from GitHub.")}
                 </div>
                 <div className="update-actions">
                   <button type="button" className="extension-check" disabled={updateBusy} onClick={() => void updates.check()}>
-                    <RefreshCw size={14}/>Nach Updates suchen
+                    <RefreshCw size={14}/>{t("Nach Updates suchen", "Check for updates")}
                   </button>
-                  {updates.result.kind === "available" && <button type="button" className="extension-check" onClick={() => void updates.install()}>
-                    <Download size={14}/>Herunterladen und installieren
+                  {updates.result.kind === "available" && <button type="button" className="extension-check" onClick={() => {
+                    if (IS_WINDOWS_RUNTIME) void updates.install();
+                    else if (updates.result.kind === "available" && updates.result.update.url) void openTab(updates.result.update.url);
+                  }}>
+                    <Download size={14}/>{IS_WINDOWS_RUNTIME ? t("Herunterladen und installieren", "Download and install") : t("Release und Pakete öffnen", "Open release and packages")}
                   </button>}
                 </div>
-                <small>Der Download startet mit deinem Klick. Veloce speichert die Sitzung und schließt sich, sobald das geprüfte Setup startet. Öffne das Setup am besten nach dem Spielen.</small>
+                <small>{IS_WINDOWS_RUNTIME ? t("Der Download startet mit deinem Klick. Veloce speichert die Sitzung und schließt sich, sobald das geprüfte Setup startet. Öffne das Setup am besten nach dem Spielen.", "The download starts when you click. Veloce saves your session and closes when the verified installer starts. Install after gaming.") : t("Die Updatesuche lädt nur Metadaten. Öffne das Release, wähle das passende Paket und installiere es über Android beziehungsweise deinen Linux-Paketmanager. Veloce installiert es nicht selbst.", "The check only loads metadata. Open the release, choose your package and install it through Android or your Linux package manager. Veloce does not install it for you.")}</small>
               </div>
-              </>}
             </>}
             {settingsSection === "general" && <>
-              <h2>Allgemein</h2>
-              <label className="setting-row"><span><strong>Suchmaschine</strong><small>Für Adresszeile und Startseite.</small></span><select value={settings.searchEngine} onChange={(event) => changeSettings({searchEngine:event.target.value})}><option value="duckduckgo">DuckDuckGo</option><option value="brave">Brave Search</option><option value="google">Google</option><option value="bing">Bing</option></select></label>
-              <label className="setting-row"><span><strong>Passwörter speichern und ausfüllen</strong><small>WebView2 zeigt beim Anmelden Speichern/Aktualisieren an und füllt gespeicherte Logins auf passenden Seiten aus. Gilt für das Veloce-Profil.</small></span><input type="checkbox" checked={settings.passwordAutosave} onChange={(event) => changeSettings({passwordAutosave:event.target.checked})}/></label>
-              <button type="button" className="extension-check" onClick={openGooglePasswordManager}><LockKeyhole size={14}/>Google Passwortmanager im Web öffnen</button>
-              <div className="restart-note">Google-Konto-Synchronisierung ist nicht in Veloce integriert. Google-Passwörter lassen sich auf passwords.google.com verwalten; WebView2 speichert und synchronisiert sie nicht automatisch mit diesem Konto.</div>
-              <label className="setting-row"><span><strong>Letzte Tabs beim Start wiederherstellen</strong><small>Speichert Tab-Adressen und stellt sie beim nächsten Start wieder her. YouTube-Videoseiten werden dabei durch die YouTube-Startseite ersetzt.</small></span><input type="checkbox" checked={settings.restoreSession} onChange={(event) => changeSettings({restoreSession:event.target.checked})}/></label>
-              <button type="button" className="extension-check" onClick={() => void configureDefaultBrowser()}><Globe2 size={14}/>Als Standardbrowser festlegen</button>
+              <h2>{t("Allgemein", "General")}</h2>
+              <label className="setting-row"><span><strong>{t("Sprache / Language", "Language / Sprache")}</strong><small>{t("Sprache der Browseroberfläche. Webseiten behalten ihre eigene Sprache.", "Language of the browser interface. Websites retain their own language.")}</small></span><select value={settings.language} onChange={(event) => changeSettings({language:event.target.value as SettingsData["language"]})}><option value="de">Deutsch</option><option value="en">English</option></select></label>
+              <label className="setting-row"><span><strong>{t("Suchmaschine", "Search engine")}</strong><small>{t("Für Adresszeile und Startseite.", "For the address bar and home page.")}</small></span><select value={settings.searchEngine} onChange={(event) => changeSettings({searchEngine:event.target.value})}><option value="duckduckgo">DuckDuckGo</option><option value="brave">Brave Search</option><option value="google">Google</option><option value="bing">Bing</option></select></label>
+              <label className="setting-row"><span><strong>{t("Passwörter speichern und ausfüllen", "Save and fill passwords")}</strong><small>{t("WebView2 zeigt beim Anmelden Speichern/Aktualisieren an und füllt gespeicherte Logins auf passenden Seiten aus. Gilt für das Veloce-Profil.", "WebView2 offers to save or update logins and fills saved credentials on matching sites. Applies to this Veloce profile.")}</small></span><input type="checkbox" checked={settings.passwordAutosave} onChange={(event) => changeSettings({passwordAutosave:event.target.checked})}/></label>
+              <button type="button" className="extension-check" onClick={openGooglePasswordManager}><LockKeyhole size={14}/>{t("Google Passwortmanager im Web öffnen", "Open Google Password Manager on the web")}</button>
+              <div className="restart-note">{t("Google-Konto-Synchronisierung ist nicht in Veloce integriert. Google-Passwörter lassen sich auf passwords.google.com verwalten; WebView2 speichert und synchronisiert sie nicht automatisch mit diesem Konto.", "Google account sync is not integrated into Veloce. You can manage Google passwords at passwords.google.com; WebView2 does not automatically sync them with this account.")}</div>
+              <label className="setting-row"><span><strong>{t("Letzte Tabs beim Start wiederherstellen", "Restore previous tabs on startup")}</strong><small>{t("Speichert Tab-Adressen und stellt sie beim nächsten Start wieder her. YouTube-Videoseiten werden dabei durch die YouTube-Startseite ersetzt.", "Saves tab addresses and restores them on the next launch. YouTube video pages are replaced by the YouTube home page.")}</small></span><input type="checkbox" checked={settings.restoreSession} onChange={(event) => changeSettings({restoreSession:event.target.checked})}/></label>
+              <button type="button" className="extension-check" onClick={() => void configureDefaultBrowser()}><Globe2 size={14}/>{t("Als Standardbrowser festlegen", "Set as default browser")}</button>
               <div className="restart-note">Veloce wird bei der Installation für HTTP- und HTTPS-Links registriert. Diese Schaltfläche öffnet direkt die Windows-Seite für Veloce. Wähle dort „Als Standard festlegen“ oder Veloce im Windows-Dialog „App zum Öffnen dieses Links auswählen“. Windows bestätigt die Auswahl; Veloce ändert sie nicht selbst.</div>
               <div className="capability-note"><Compass size={16}/><span><strong>Lokales Profil</strong><small>Veloce speichert Einstellungen und Sitzung im lokalen App-Datenordner. Das Profil kann unabhängig vom Browserfenster weiter WebView2-Prozesse verwenden.</small></span></div>
             </>}
             {settingsSection === "appearance" && <>
-              <h2>Aussehen</h2>
-              <label className="setting-row"><span><strong>Design</strong><small>Dark Side ordnet Tabs, Leiste und Menüs mit tieferen Flächen und klarerem Fokus. Neu und Klassisch bleiben verfügbar.</small></span><select value={settings.design} onChange={(event) => changeSettings({design:event.target.value as SettingsData["design"]})}><option value="dark_side">Dark Side</option><option value="new">Neu</option><option value="classic">Klassisch</option></select></label>
-              {IS_ANDROID_RUNTIME && <label className="setting-row"><span><strong>Browserleiste</strong><small>Leiste für die Bedienung mit einer Hand oben oder unten platzieren.</small></span><select value={settings.addressBarPosition} onChange={(event) => changeSettings({addressBarPosition:event.target.value as SettingsData["addressBarPosition"]})}><option value="top">Oben</option><option value="bottom">Unten</option></select></label>}
-              <label className="setting-row"><span><strong>Oberflächenstil</strong><small>Graphit nutzt dunkle Grautöne; OLED setzt auf nahezu reines Schwarz.</small></span><select value={settings.theme} onChange={(event) => changeSettings({theme:event.target.value as SettingsData["theme"]})}><option value="graphite">Graphit</option><option value="oled">OLED-Schwarz</option></select></label>
-              <label className="setting-row"><span><strong>Akzentfarbe</strong><small>Ändert Hervorhebungen und Fokusfarben in Veloce.</small></span><select value={settings.accentColor} onChange={(event) => changeSettings({accentColor:event.target.value as SettingsData["accentColor"]})}><option value="violet">Violett</option><option value="cyan">Cyan</option><option value="orange">Orange</option><option value="green">Grün</option></select></label>
+              <h2>{t("Aussehen", "Appearance")}</h2>
+              <label className="setting-row"><span><strong>Design</strong><small>{t("Liquid Glass nutzt ruhige transparente Flächen mit dezentem Licht; die anderen Designs bleiben erhalten.", "Liquid Glass uses calm translucent surfaces and subtle light; the other designs remain available.")}</small></span><select value={settings.design} onChange={(event) => changeSettings({design:event.target.value as SettingsData["design"]})}><option value="liquid_glass">Liquid Glass</option><option value="dark_side">Dark Side</option><option value="new">{t("Neu", "New")}</option><option value="classic">{t("Klassisch", "Classic")}</option></select></label>
+              <label className="setting-row"><span><strong>{t("Darstellung von Ein/Aus-Optionen", "On/off control style")}</strong><small>{t("Ändert nur die Darstellung der Schalter in Veloce; ihre Wirkung bleibt gleich.", "Only changes the appearance of controls in Veloce; their behavior stays the same.")}</small></span><select value={settings.controlStyle} onChange={(event) => changeSettings({controlStyle:event.target.value as SettingsData["controlStyle"]})}><option value="checkbox">{t("Kästchen mit Haken", "Checkbox")}</option><option value="switch">{t("Schiebeschalter", "Switch")}</option><option value="button">{t("Ein/Aus-Schaltfläche", "On/off button")}</option></select></label>
+              {IS_ANDROID_RUNTIME && <label className="setting-row"><span><strong>{t("Browserleiste", "Browser bar")}</strong><small>{t("Leiste für die Bedienung mit einer Hand oben oder unten platzieren.", "Place the bar at the top or bottom for one-handed use.")}</small></span><select value={settings.addressBarPosition} onChange={(event) => changeSettings({addressBarPosition:event.target.value as SettingsData["addressBarPosition"]})}><option value="top">{t("Oben", "Top")}</option><option value="bottom">{t("Unten", "Bottom")}</option></select></label>}
+              <label className="setting-row"><span><strong>{t("Oberflächenstil", "Surface style")}</strong><small>{t("Graphit nutzt dunkle Grautöne; OLED setzt auf nahezu reines Schwarz.", "Graphite uses dark gray; OLED uses nearly pure black.")}</small></span><select value={settings.theme} onChange={(event) => changeSettings({theme:event.target.value as SettingsData["theme"]})}><option value="graphite">{t("Graphit", "Graphite")}</option><option value="oled">{t("OLED-Schwarz", "OLED black")}</option></select></label>
+              <label className="setting-row"><span><strong>{t("Akzentfarbe", "Accent color")}</strong><small>{t("Ändert Hervorhebungen und Fokusfarben in Veloce.", "Changes highlights and focus colors in Veloce.")}</small></span><select value={settings.accentColor} onChange={(event) => changeSettings({accentColor:event.target.value as SettingsData["accentColor"]})}><option value="violet">{t("Violett", "Violet")}</option><option value="cyan">Cyan</option><option value="orange">Orange</option><option value="green">{t("Grün", "Green")}</option></select></label>
             </>}
             {settingsSection === "tabs" && <>
               <h2>Tabs</h2>
-              <label className="setting-row"><span><strong>Hintergrundtabs nach Ruhezeit verwerfen</strong><small>Schließt eine inaktive WebView. Beim Wechsel wird die Adresse neu geladen; temporärer Seitenzustand kann verloren gehen. Angeheftete und aktive Tabs bleiben erhalten.</small></span><select value={settings.sleepAfterMinutes} onChange={(event) => changeSettings({sleepAfterMinutes:Number(event.target.value)})}><option value={0}>Aus</option><option value={1}>1 Minute</option><option value={2}>2 Minuten</option><option value={3}>3 Minuten</option><option value={5}>5 Minuten</option><option value={10}>10 Minuten</option><option value={15}>15 Minuten</option><option value={30}>30 Minuten</option><option value={60}>60 Minuten</option></select></label>
+              <label className="setting-row"><span><strong>{t("Hintergrundtabs nach Ruhezeit verwerfen", "Discard idle background tabs")}</strong><small>{t("Schließt eine inaktive WebView. Beim Wechsel wird die Adresse neu geladen; temporärer Seitenzustand kann verloren gehen. Angeheftete und aktive Tabs bleiben erhalten.", "Closes an inactive WebView. Switching back reloads the address and temporary page state may be lost. Pinned and active tabs stay open.")}</small></span><select value={settings.sleepAfterMinutes} onChange={(event) => changeSettings({sleepAfterMinutes:Number(event.target.value)})}><option value={0}>{t("Aus", "Off")}</option>{[1,2,3,5,10,15,30,60].map((n) => <option key={n} value={n}>{n} {t(n === 1 ? "Minute" : "Minuten", n === 1 ? "minute" : "minutes")}</option>)}</select></label>
               <p className="settings-explainer">WebView2 bietet keine universelle, sichere Pause für beliebige Seitenskripte. Veloce verwirft daher nur die native Ansicht nach Ablauf der Ruhezeit.</p>
             </>}
             {settingsSection === "privacy" && <>
-              <h2>Datenschutz</h2>
-              <label className="setting-row"><span><strong>Tracker-Domainnavigation blockieren</strong><small>Blockiert bekannte Tracker nur, wenn sie als Hauptadresse geöffnet werden. Unterressourcen einer Webseite werden damit nicht gefiltert.</small></span><input type="checkbox" checked={settings.trackingProtection} onChange={(event) => changeSettings({trackingProtection:event.target.checked})}/></label>
+              <h2>{t("Datenschutz", "Privacy")}</h2>
+              <label className="setting-row"><span><strong>{t("Tracker-Domainnavigation blockieren", "Block navigation to tracker domains")}</strong><small>{t("Blockiert bekannte Tracker nur, wenn sie als Hauptadresse geöffnet werden. Unterressourcen einer Webseite werden damit nicht gefiltert.", "Blocks known trackers only when opened as the main address. This does not filter page subresources.")}</small></span><input type="checkbox" checked={settings.trackingProtection} onChange={(event) => changeSettings({trackingProtection:event.target.checked})}/></label>
               <p className="settings-explainer">Webseiten und Erweiterungen können eigene Netzwerkverbindungen verwenden. Diese Option ist kein vollständiger Inhaltsblocker.</p>
               {IS_WINDOWS_RUNTIME && <>
                 <button type="button" className="extension-check" disabled={clearingProfileData !== null} onClick={() => void clearProfileData("site")}>{clearingProfileData === "site" ? "WebView2 löscht Websitedaten …" : "Cookies und Websitedaten löschen"}</button>
@@ -948,12 +961,12 @@ export default function App() {
               </>}
             </>}
             {settingsSection === "performance" && <>
-              <h2>Leistung</h2>
-              <label className="setting-row"><span><strong>Leistungsprofil</strong><small>Passt Hintergrundtab-Ruhe und WebView-Speicherziel an. Kein Profil begrenzt Webseiten auf feste RAM-Werte.</small></span><select value={settings.performanceProfile} onChange={(event) => event.target.value !== "custom" && chooseProfile(event.target.value as Exclude<SettingsData["performanceProfile"], "custom">)}><option value="balanced">Ausgewogen</option><option value="memory_saver">Ressourcenschonend</option><option value="smooth_video">Flüssige Wiedergabe</option><option value="gaming">Gaming</option><option value="custom">Benutzerdefiniert</option></select></label>
-              <label className="setting-row"><span><strong>Stille Hintergrundtabs pausieren</strong><small>Verbirgt inaktive Tabs sofort und nutzt WebView2 TrySuspend plus das niedrige Speicherziel, wenn weder Video noch Audio wiedergegeben wird. Beim Wechsel wird die Seite vor dem Anzeigen fortgesetzt. WebView2 kann eine Pause ablehnen.</small></span><input type="checkbox" checked={settings.memorySaver} onChange={(event) => changeSettings({memorySaver:event.target.checked})}/></label>
+              <h2>{t("Leistung", "Performance")}</h2>
+              <label className="setting-row"><span><strong>{t("Leistungsprofil", "Performance profile")}</strong><small>{t("Passt Hintergrundtab-Ruhe und WebView-Speicherziel an. Kein Profil begrenzt Webseiten auf feste RAM-Werte.", "Adjusts background tab sleep and WebView memory targets. No profile enforces a fixed RAM limit.")}</small></span><select value={settings.performanceProfile} onChange={(event) => event.target.value !== "custom" && chooseProfile(event.target.value as Exclude<SettingsData["performanceProfile"], "custom">)}><option value="balanced">{t("Ausgewogen", "Balanced")}</option><option value="memory_saver">{t("Ressourcenschonend", "Memory saver")}</option><option value="smooth_video">{t("Flüssige Wiedergabe", "Smooth playback")}</option><option value="gaming">Gaming</option><option value="custom">{t("Benutzerdefiniert", "Custom")}</option></select></label>
+              <label className="setting-row"><span><strong>{t("Stille Hintergrundtabs pausieren", "Suspend silent background tabs")}</strong><small>{t("Verbirgt inaktive Tabs sofort und nutzt WebView2 TrySuspend plus das niedrige Speicherziel, wenn weder Video noch Audio wiedergegeben wird. Beim Wechsel wird die Seite vor dem Anzeigen fortgesetzt. WebView2 kann eine Pause ablehnen.", "Hides inactive tabs and uses WebView2 TrySuspend with a low memory target when no audio or video is playing. Tabs resume before being shown. WebView2 may refuse suspension.")}</small></span><input type="checkbox" checked={settings.memorySaver} onChange={(event) => changeSettings({memorySaver:event.target.checked})}/></label>
               <p className="settings-explainer">TrySuspend pausiert Seitenskripte, Timer und Animationen bestmöglich. Bereits laufende Netzwerkanfragen können trotzdem fertiglaufen. WebView2 ordnet Renderer nicht zuverlässig einzelnen Tabs zu; Veloce senkt deshalb keine Windows-Prozesspriorität, die auch aktive Seiten ausbremsen könnte.</p>
-              <label className="setting-row"><span><strong>Browseroberflächen-Animationen reduzieren</strong><small>Schaltet Animationen und Übergänge der Veloce-Oberfläche weitgehend ab. Animationen auf Webseiten bleiben unverändert.</small></span><input type="checkbox" checked={settings.reduceMotion} onChange={(event) => changeSettings({reduceMotion:event.target.checked})}/></label>
-              <label className="setting-row"><span><strong>Hardwarebeschleunigung</strong><small>Aktiv und fest eingeschaltet für Video, WebGL und flüssige Darstellung. Veloce setzt kein GPU-Deaktivierungsflag; WebView2 wählt den passenden GPU-Pfad.</small></span><input type="checkbox" checked={settings.hardwareAcceleration} disabled aria-label="Hardwarebeschleunigung ist aktiv"/></label>
+              <label className="setting-row"><span><strong>{t("Browseroberflächen-Animationen reduzieren", "Reduce browser interface motion")}</strong><small>{t("Schaltet Animationen und Übergänge der Veloce-Oberfläche weitgehend ab. Animationen auf Webseiten bleiben unverändert.", "Disables most Veloce interface animations and transitions. Website animations are unchanged.")}</small></span><input type="checkbox" checked={settings.reduceMotion} onChange={(event) => changeSettings({reduceMotion:event.target.checked})}/></label>
+              <label className="setting-row"><span><strong>{t("Hardwarebeschleunigung", "Hardware acceleration")}</strong><small>{t("Aktiv und fest eingeschaltet für Video, WebGL und flüssige Darstellung. Veloce setzt kein GPU-Deaktivierungsflag; WebView2 wählt den passenden GPU-Pfad.", "Enabled for video, WebGL and smooth rendering. Veloce does not disable the GPU; WebView2 chooses the appropriate GPU path.")}</small></span><input type="checkbox" checked={settings.hardwareAcceleration} disabled aria-label={t("Hardwarebeschleunigung ist aktiv", "Hardware acceleration is enabled")}/></label>
               <div className="restart-note">Der WebView2-Datenträgercache bleibt im gemeinsamen Browserprofil aktiv. Veloce ändert keine Windows-Energie- oder Grafikeinstellungen und nutzt keine experimentellen Browserflags.</div>
               <button type="button" className="extension-check" disabled={measuringMemory} onClick={() => void measureMemory()}><RefreshCw size={14} className={measuringMemory ? "spin" : ""}/>{measuringMemory ? "WebView2-Prozesse werden gemessen …" : "Verbrauch jetzt messen"}</button>
               {memorySnapshot && <div className="memory-card">
@@ -964,10 +977,10 @@ export default function App() {
               </div>}
             </>}
             {settingsSection === "video" && <>
-              <h2>Video & Medien</h2>
-              <label className="setting-row"><span><strong>Unterstützte Videos an der letzten Stelle fortsetzen</strong><small>Speichert Positionen anderer unterstützter Videoseiten lokal. YouTube-Positionen werden grundsätzlich nicht gespeichert; wiederhergestellte YouTube-Videotabs öffnen die Startseite.</small></span><input type="checkbox" checked={settings.resumeVideoPlayback} onChange={(event) => changeSettings({resumeVideoPlayback:event.target.checked})}/></label>
-              <label className="setting-row"><span><strong>YouTube-Hinweis „Kommt es zu Unterbrechungen?“ ausblenden</strong><small>Verbirgt nur diese Hinweisblase. Werbe- und SponsorBlocker, Videoanfragen und Wiedergabe bleiben unverändert. Das Ausblenden beschleunigt den Start nicht.</small></span><input type="checkbox" checked={settings.youtubeHideInterruptions} onChange={(event) => changeSettings({youtubeHideInterruptions:event.target.checked})}/></label>
-              <label className="setting-row"><span><strong>YouTube-Bild auf Playerfläche zuschneiden</strong><small>Füllt den Videobereich durch Beschnitt. Bildränder können fehlen; originale Balken bleiben möglich. Betrifft weder Qualität noch Netzwerkrequests.</small></span><input type="checkbox" checked={settings.youtubeVideoFill} onChange={(event) => changeSettings({youtubeVideoFill:event.target.checked})}/></label>
+              <h2>{t("Video & Medien", "Video & media")}</h2>
+              <label className="setting-row"><span><strong>{t("Unterstützte Videos an der letzten Stelle fortsetzen", "Resume supported videos")}</strong><small>{t("Speichert Positionen anderer unterstützter Videoseiten lokal. YouTube-Positionen werden grundsätzlich nicht gespeichert; wiederhergestellte YouTube-Videotabs öffnen die Startseite.", "Stores playback positions for other supported sites locally. YouTube positions are never stored; restored YouTube video tabs open the home page.")}</small></span><input type="checkbox" checked={settings.resumeVideoPlayback} onChange={(event) => changeSettings({resumeVideoPlayback:event.target.checked})}/></label>
+              <label className="setting-row"><span><strong>{t("YouTube-Hinweis „Kommt es zu Unterbrechungen?“ ausblenden", "Hide YouTube interruption notice")}</strong><small>{t("Verbirgt nur diese Hinweisblase. Werbe- und SponsorBlocker, Videoanfragen und Wiedergabe bleiben unverändert. Das Ausblenden beschleunigt den Start nicht.", "Only hides this notice. Ad blocking, SponsorBlock, video requests and playback are unchanged. Hiding it does not speed up loading.")}</small></span><input type="checkbox" checked={settings.youtubeHideInterruptions} onChange={(event) => changeSettings({youtubeHideInterruptions:event.target.checked})}/></label>
+              <label className="setting-row"><span><strong>{t("YouTube-Bild auf Playerfläche zuschneiden", "Crop YouTube video to fill player")}</strong><small>{t("Füllt den Videobereich durch Beschnitt. Bildränder können fehlen; originale Balken bleiben möglich. Betrifft weder Qualität noch Netzwerkrequests.", "Crops video edges to fill the player. Original bars may remain. Does not change quality or network requests.")}</small></span><input type="checkbox" checked={settings.youtubeVideoFill} onChange={(event) => changeSettings({youtubeVideoFill:event.target.checked})}/></label>
               {IS_WINDOWS_RUNTIME && <div className="youtube-diagnostics">
                 <div className="youtube-diagnostics-heading"><strong>YouTube-Ladezeiten</strong><button type="button" onClick={() => setYoutubeMetrics([])} disabled={!youtubeMetrics.length}>Leeren</button></div>
                 <p>Die Messung gilt für den aktiven Tab und bleibt lokal im Arbeitsspeicher. Anfragen erscheinen mit gekürzter Adresse. Manche HTTP-Status und blockierte Anfragen sind nur in den Netzwerkwerkzeugen sichtbar.</p>
@@ -984,7 +997,7 @@ export default function App() {
               <div className="capability-note"><AudioLines size={16}/><span><strong>Website-Player steuert Qualität und Ton</strong><small>Veloce setzt keine universelle Videoauflösung, Bildrate oder Lautstärkenormalisierung durch: WebView2 und die jeweilige Website stellen dafür keine verlässliche allgemeine Steuerung bereit. YouTube-Qualität bitte im Player wählen; Änderungen hier verändern keine Videoanfragen.</small></span></div>
             </>}
             {settingsSection === "extensions" && <>
-              <h2>Erweiterungen</h2>
+              <h2>{t("Erweiterungen", "Extensions")}</h2>
               {IS_ANDROID_RUNTIME ? <>
                 <p className="settings-explainer">Android System WebView unterstützt keine Chrome-Erweiterungen. uBlock Origin Lite, SponsorBlock und Chrome-Web-Store-Installationen werden auf Android nicht als installiert oder aktiv angezeigt.</p>
                 <div className="extension-list">
@@ -1025,8 +1038,8 @@ export default function App() {
     </section>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Fehlermeldung schließen"><X size={14}/></button></div>}
     {updates.notification && <div className="update-notification" role="status" aria-live="polite">
-      <div className="update-notification-copy"><RefreshCw size={15}/><span><strong>Veloce {updates.notification.version} ist verfügbar</strong><small>GitHub hat ein geprüftes Windows-Setup veröffentlicht. Der Download startet erst nach deiner Auswahl.</small></span></div>
-      <div className="update-notification-actions"><button type="button" onClick={() => { updates.dismissNotification(); void showPanel("settings", "updates"); }}>Details</button><button type="button" className="update-notification-close" aria-label="Update-Hinweis schließen" onClick={updates.dismissNotification}><X size={14}/></button></div>
+      <div className="update-notification-copy"><RefreshCw size={15}/><span><strong>Veloce {updates.notification.version} {t("ist verfügbar", "is available")}</strong><small>{IS_WINDOWS_RUNTIME ? t("GitHub hat ein geprüftes Windows-Setup veröffentlicht. Der Download startet erst nach deiner Auswahl.", "A verified Windows installer is available on GitHub. Download starts only after your choice.") : t("Ein neues Paket ist auf GitHub verfügbar. Download und Installation starten nicht automatisch.", "A new package is available on GitHub. Download and installation do not start automatically.")}</small></span></div>
+      <div className="update-notification-actions"><button type="button" onClick={() => { updates.dismissNotification(); void showPanel("settings", "updates"); }}>{t("Details", "Details")}</button><button type="button" className="update-notification-close" aria-label={t("Update-Hinweis schließen", "Dismiss update notice")} onClick={updates.dismissNotification}><X size={14}/></button></div>
     </div>}
     {toast && <div className="toast" role="status"><Check size={14}/>{toast}</div>}
   </main>;
