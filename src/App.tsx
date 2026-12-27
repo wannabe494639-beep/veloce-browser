@@ -29,6 +29,7 @@ type SettingsData = {
   passwordAutosave: boolean;
   resumeVideoPlayback: boolean;
   theme: "graphite" | "oled";
+  design: "new" | "classic";
   accentColor: "violet" | "cyan" | "orange" | "green";
   youtubeVideoFill: boolean;
   youtubeHideInterruptions: boolean;
@@ -95,7 +96,7 @@ const DEFAULT_SETTINGS: SettingsData = {
   performanceProfile: "balanced", memorySaver: true,
   hardwareAcceleration: true, restoreSession: true, passwordAutosave: true,
   resumeVideoPlayback: true,
-  theme: "graphite", accentColor: "violet", youtubeVideoFill: true,
+  theme: "graphite", design: "new", accentColor: "violet", youtubeVideoFill: true,
   youtubeHideInterruptions: true,
 };
 
@@ -114,6 +115,11 @@ const PROFILE_SETTINGS: Record<Exclude<SettingsData["performanceProfile"], "cust
 };
 
 function mib(bytes: number) { return `${(bytes / 1024 / 1024).toFixed(1)} MiB`; }
+function elapsedDownload(startedAtMs: number, now: number) {
+  const seconds = Math.max(0, Math.floor((now - startedAtMs) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")} min`;
+}
 
 function hostOf(value: string) {
   try { return new URL(value).hostname.replace(/^www\./, ""); } catch { return "Veloce"; }
@@ -142,6 +148,7 @@ export default function App() {
   const [shortcuts, setShortcuts] = useState<QuickShortcut[]>(DEFAULT_SHORTCUTS);
   const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>([]);
   const [downloads, setDownloads] = useState<DownloadEntry[]>([]);
+  const [downloadClock, setDownloadClock] = useState(Date.now());
   const [activeId, setActiveId] = useState<string | null>(null);
   activeIdRef.current = activeId;
   tabsRef.current = tabs;
@@ -186,6 +193,11 @@ export default function App() {
   const [installingExtension, setInstallingExtension] = useState(false);
   const [videoFullscreen, setVideoFullscreen] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
+  useEffect(() => {
+    if (panel !== "downloads" || !downloads.some((item) => item.status === "downloading")) return;
+    const timer = window.setInterval(() => setDownloadClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [panel, downloads]);
   const [tabContextMenu, setTabContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<number | null>(null);
@@ -753,7 +765,7 @@ export default function App() {
   const currentSectionLabel = SETTING_SECTIONS.find(([key]) => key === settingsSection)?.[1] ?? "Allgemein";
   const isBookmarked = Boolean(activeTab && bookmarks.some((bookmark) => bookmark.url === activeTab.url));
 
-  return <main data-theme={settings.theme} data-accent={settings.accentColor} data-address-position={IS_ANDROID_RUNTIME ? settings.addressBarPosition : "top"} className={"app-shell" + (settings.reduceMotion ? " reduce-motion" : "") + (videoFullscreen ? " video-fullscreen" : "") + (!isStart ? " page-active" : "") + (panel ? " panel-overlay-open" : "")}>
+  return <main data-theme={settings.theme} data-design={settings.design} data-accent={settings.accentColor} data-address-position={IS_ANDROID_RUNTIME ? settings.addressBarPosition : "top"} className={"app-shell" + (settings.reduceMotion ? " reduce-motion" : "") + (videoFullscreen ? " video-fullscreen" : "") + (!isStart ? " page-active" : "") + (panel ? " panel-overlay-open" : "")}>
     <div ref={chromeRef} className="chrome">
       <div className="tabs-row">
         <button className="brand" type="button" onClick={() => void navigate(START)} aria-label="Veloce Startseite"><Logo/><span>Veloce</span></button>
@@ -857,7 +869,7 @@ export default function App() {
       {panel === "downloads" && <section className="floating-panel more-panel downloads-panel"><div className="panel-title"><span>DOWNLOADS</span><div className="download-panel-actions"><button type="button" className="clear-downloads" disabled={!downloads.length} onClick={() => { void invoke("clear_download_history").catch((reason) => report(`Downloadliste konnte nicht geleert werden: ${String(reason)}`)); }} title="Einträge entfernen, heruntergeladene Dateien bleiben erhalten">Liste leeren</button><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div></div>
         {downloads.length ? <div className="download-list">{[...downloads].reverse().map((item) => <button type="button" className="download-entry" key={item.id} title={item.status === "completed" ? "Doppelklicken, um die Datei mit der Standard-App zu öffnen" : item.path} disabled={item.status !== "completed"} onDoubleClick={() => { void invoke("open_downloaded_file", { id: item.id }).then(() => showToast("Öffnen an System-App übergeben")).catch((reason) => report(`Download konnte nicht geöffnet werden: ${String(reason)}`)); }} aria-label={`${item.fileName}. ${item.status === "completed" ? "Doppelklicken zum Öffnen." : "Download nicht abgeschlossen."}`}>
           <span className={"download-state-icon " + item.status}>{item.status === "downloading" ? <RefreshCw size={14} className="spin"/> : item.status === "completed" ? <Check size={14}/> : <X size={14}/>}</span>
-          <span className="download-entry-copy"><strong>{item.fileName}</strong><small>{item.status === "downloading" ? "Wird heruntergeladen … · Fortschritt nicht von WebView2 bereitgestellt" : item.status === "completed" ? "Abgeschlossen · Doppelklick zum Öffnen" : "Abgebrochen oder fehlgeschlagen"}</small><small className="download-entry-path">{item.path}</small><small>{new Date(item.startedAtMs).toLocaleString()}</small></span>
+          <span className="download-entry-copy"><strong>{item.fileName}</strong><small>{item.status === "downloading" ? `Läuft seit ${elapsedDownload(item.startedAtMs, downloadClock)} · Größe und Restzeit nicht verfügbar` : item.status === "completed" ? "Abgeschlossen · Doppelklick zum Öffnen" : "Abgebrochen oder fehlgeschlagen"}</small><small className="download-entry-path">{item.path}</small><small>Beginn: {new Date(item.startedAtMs).toLocaleString()}</small></span>
         </button>)}</div> : <p className="menu-footnote">Noch keine Downloads. Heruntergeladene Dateien werden im Downloadordner gespeichert.</p>}
         <p className="menu-footnote">Download-Einträge liegen lokal im Veloce-Profil. „Liste leeren“ löscht nur die Einträge, nicht die Dateien.</p>
       </section>}
@@ -865,11 +877,13 @@ export default function App() {
         <div className="panel-title"><span>EINSTELLUNGEN · {currentSectionLabel.toUpperCase()}</span><button type="button" className="close-panel" onClick={() => void showPanel(null)} aria-label="Schließen"><X size={15}/></button></div>
         <div className="settings-layout">
           <nav className="settings-nav" aria-label="Einstellungskategorien">
-            {SETTING_SECTIONS.filter(([key]) => key !== "updates" || IS_WINDOWS_RUNTIME).map(([key, label]) => <button type="button" key={key} className={settingsSection === key ? "active" : ""} onClick={() => setSettingsSection(key)}>{label}</button>)}
+            {SETTING_SECTIONS.map(([key, label]) => <button type="button" key={key} className={settingsSection === key ? "active" : ""} onClick={() => setSettingsSection(key)}>{label}</button>)}
           </nav>
           <div className="settings-content">
-            {IS_WINDOWS_RUNTIME && settingsSection === "updates" && <>
+            {settingsSection === "updates" && <>
               <h2>Updates</h2>
+              {!IS_WINDOWS_RUNTIME && <div className="update-card"><strong>{IS_ANDROID_RUNTIME ? "Android-APK" : "Linux-Paket"}</strong><small>Quelle: öffentliche GitHub-Releases von Veloce. Ein Update innerhalb der App ist für diese Plattform derzeit nicht eingebaut. Android benötigt für Updates dieselbe Paket-ID und denselben Signaturschlüssel; die derzeitige Test-APK wird mit einem wechselnden Debug-Schlüssel gebaut. Bestehende Daten vor einem Wechsel sichern.</small></div>}
+              {IS_WINDOWS_RUNTIME && <>
               <label className="setting-row">
                 <span><strong>Automatisch nach Updates suchen</strong><small>Prüft einmal pro Start, sobald Veloce eine Minute sichtbar ist. Im Gaming-Modus und im Video-Vollbild pausiert die automatische Suche.</small></span>
                 <input type="checkbox" checked={settings.autoCheckUpdates} onChange={(event) => {
@@ -881,7 +895,7 @@ export default function App() {
                 <div role="status" aria-live="polite">
                   {updates.result.kind === "checking" && "Veloce prüft die GitHub-Releases …"}
                   {updates.result.kind === "current" && "Für Windows ist keine neuere Version verfügbar."}
-                  {updates.result.kind === "available" && `Version ${updates.result.update.version} verfügbar · ${mib(updates.result.update.size)}`}
+                  {updates.result.kind === "available" && `Windows x64 · Version ${updates.result.update.version} verfügbar · ${mib(updates.result.update.size)} · Quelle: GitHub Releases`}
                   {updates.result.kind === "installing" && "Setup wird heruntergeladen und geprüft …"}
                   {updates.result.kind === "launched" && "Das geprüfte Setup wurde geöffnet."}
                   {updates.result.kind === "error" && updates.result.message}
@@ -897,6 +911,7 @@ export default function App() {
                 </div>
                 <small>Der Download startet mit deinem Klick. Veloce speichert die Sitzung und schließt sich, sobald das geprüfte Setup startet. Öffne das Setup am besten nach dem Spielen.</small>
               </div>
+              </>}
             </>}
             {settingsSection === "general" && <>
               <h2>Allgemein</h2>
@@ -911,6 +926,7 @@ export default function App() {
             </>}
             {settingsSection === "appearance" && <>
               <h2>Aussehen</h2>
+              <label className="setting-row"><span><strong>Design</strong><small>Neu betont aktive Bereiche und Bedienelemente. Klassisch erhält die bisherige Veloce-Oberfläche.</small></span><select value={settings.design} onChange={(event) => changeSettings({design:event.target.value as SettingsData["design"]})}><option value="new">Neu</option><option value="classic">Klassisch</option></select></label>
               {IS_ANDROID_RUNTIME && <label className="setting-row"><span><strong>Browserleiste</strong><small>Leiste für die Bedienung mit einer Hand oben oder unten platzieren.</small></span><select value={settings.addressBarPosition} onChange={(event) => changeSettings({addressBarPosition:event.target.value as SettingsData["addressBarPosition"]})}><option value="top">Oben</option><option value="bottom">Unten</option></select></label>}
               <label className="setting-row"><span><strong>Oberflächenstil</strong><small>Graphit nutzt dunkle Grautöne; OLED setzt auf nahezu reines Schwarz.</small></span><select value={settings.theme} onChange={(event) => changeSettings({theme:event.target.value as SettingsData["theme"]})}><option value="graphite">Graphit</option><option value="oled">OLED-Schwarz</option></select></label>
               <label className="setting-row"><span><strong>Akzentfarbe</strong><small>Ändert Hervorhebungen und Fokusfarben in Veloce.</small></span><select value={settings.accentColor} onChange={(event) => changeSettings({accentColor:event.target.value as SettingsData["accentColor"]})}><option value="violet">Violett</option><option value="cyan">Cyan</option><option value="orange">Orange</option><option value="green">Grün</option></select></label>

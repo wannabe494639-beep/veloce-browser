@@ -1,3 +1,10 @@
+# 0.1.25
+
+- Add persisted New and Classic interface designs. Fresh profiles use New; older profiles keep Classic until changed.
+- Show elapsed time for running downloads while the download panel is open. WebView download events do not provide transferred bytes, so no artificial percentage or ETA is shown.
+- Show update availability and platform limitations in Settings on Windows, Linux and Android. Windows release details include source, platform and verified installer size.
+- Improve narrow Android settings layout and safe-area fit.
+
 # 0.1.24 — 2026-12-15
 
 - Correct the important-tab interaction: right-clicking a tab now opens a Veloce context menu with URL/title copy, tab switching, closing and the important/YouTube-upload protection action.

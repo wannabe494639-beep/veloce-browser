@@ -26,6 +26,13 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .app-shell { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--background); }
 .native-overlay, .native-overlay body, .native-overlay #root, .native-overlay .app-shell, .native-overlay .page-surface { background: transparent !important; }
 .app-shell[data-theme="oled"] { --background: #050506; --chrome: #09090b; --surface: #0d0d10; --surface-raised: #151518; }
+.app-shell[data-design="new"] { --chrome: #181a20; --surface: #1c1e25; --surface-raised: #262933; --line: rgba(190,196,220,.13); }
+.app-shell[data-design="new"][data-theme="oled"] { --chrome: #0d0e13; --surface: #111219; --surface-raised: #1a1c24; }
+.app-shell[data-design="new"] .chrome { border-bottom-color: color-mix(in srgb,var(--accent),transparent 78%); box-shadow: 0 7px 28px rgba(0,0,0,.2); }
+.app-shell[data-design="new"] .tab-card.active { border-color: color-mix(in srgb,var(--accent),transparent 55%); background: color-mix(in srgb,var(--accent),var(--surface-raised) 87%); }
+.app-shell[data-design="new"] .omnibox { border-color: color-mix(in srgb,var(--accent),transparent 72%); }
+.app-shell[data-design="new"] .tool-button.selected, .app-shell[data-design="new"] .settings-nav button.active { border-color: color-mix(in srgb,var(--accent),transparent 55%); }
+.app-shell[data-design="new"] .setting-row input[type="checkbox"] { width: 18px; height: 18px; }
 .app-shell[data-accent="cyan"] { --accent: #4ec9d8; --mint: #7ee7ef; }
 .app-shell[data-accent="orange"] { --accent: #f1985f; --mint: #ffd095; }
 .app-shell[data-accent="green"] { --accent: #55c79c; --mint: #9be1b9; }
@@ -330,5 +337,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .app-shell[data-address-position="bottom"] .loading-indicator { top: 0; }
   .error-banner, .toast { top: calc(var(--chrome-height, 90px) + 6px); right: 8px; left: 8px; max-width: none; font-size: 12px; }
   .download-list { max-height: calc(100dvh - var(--chrome-height, 90px) - 100px); }
+  .settings-panel { top: max(4px, env(safe-area-inset-top, 0px)); bottom: max(4px, env(safe-area-inset-bottom, 0px)); height: auto; }
+  .setting-row { flex-wrap: wrap; }
+  .setting-row > span { flex-basis: 100%; }
+  .setting-row select { max-width: 100%; min-width: 150px; }
 }
 

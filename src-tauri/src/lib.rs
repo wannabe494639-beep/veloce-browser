@@ -179,6 +179,7 @@ struct BrowserSettings {
     password_autosave: bool,
     resume_video_playback: bool,
     theme: String,
+    design: String,
     accent_color: String,
     #[serde(default = "default_youtube_video_fill")]
     youtube_video_fill: bool,
@@ -213,7 +214,8 @@ impl Default for BrowserSettings {
             restore_session: true,
             password_autosave: true,
             resume_video_playback: true,
-            theme: "dark".into(),
+            theme: "graphite".into(),
+            design: "new".into(),
             accent_color: "violet".into(),
             youtube_video_fill: true,
             youtube_hide_interruptions: true,
@@ -5098,6 +5100,9 @@ fn save_settings_blocking(
     if !["graphite", "oled"].contains(&settings.theme.as_str()) {
         return Err("Dieses Erscheinungsbild ist ungültig.".into());
     }
+    if !["new", "classic"].contains(&settings.design.as_str()) {
+        return Err("Dieses Design ist ungültig.".into());
+    }
     if !["top", "bottom"].contains(&settings.address_bar_position.as_str()) {
         return Err("Die Position der Browserleiste ist ungültig.".into());
     }
@@ -5267,6 +5272,12 @@ pub fn run() {
             let state = app.state::<AppState>().inner().clone();
             if let Ok(dir) = app_dir(&app.handle()) {
                 if let Some(mut settings) = read_json::<BrowserSettings>(&dir.join("settings.json")) {
+                    // Profiles from before the design switch retain their prior appearance.
+                    if let Some(raw) = read_json::<serde_json::Value>(&dir.join("settings.json")) {
+                        if raw.get("design").is_none() {
+                            settings.design = "classic".into();
+                        }
+                    }
                     settings.hardware_acceleration = true;
                     *state.settings.lock().unwrap_or_else(|error| error.into_inner()) = settings;
                 }
