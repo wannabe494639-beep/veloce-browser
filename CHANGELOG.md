@@ -1,3 +1,7 @@
+# 0.1.30
+
+- Discover Veloce's actual installed desktop entry for Linux default-browser registration and package verification, rather than assuming a filename. This corrects the Ubuntu validation failure in 0.1.29 and improves diagnostics.
+
 # 0.1.29
 
 - Correct a Linux-only Rust format-string error that blocked the Linux package build for 0.1.28. This version carries the same Liquid Glass and Linux integration changes.

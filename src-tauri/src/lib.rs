@@ -1057,23 +1057,27 @@ fn register_default_browser_blocking() -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn register_default_browser_linux() -> Result<(), String> {
     use std::process::Command;
-    const DESKTOP: &str = "veloce-browser.desktop";
-    let mut candidates = vec![PathBuf::from("/usr/share/applications").join(DESKTOP)];
+    let mut directories = vec![PathBuf::from("/usr/share/applications")];
     if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
-        candidates.push(PathBuf::from(data_home).join("applications").join(DESKTOP));
+        directories.push(PathBuf::from(data_home).join("applications"));
     } else if let Some(home) = std::env::var_os("HOME") {
-        candidates.push(PathBuf::from(home).join(".local/share/applications").join(DESKTOP));
+        directories.push(PathBuf::from(home).join(".local/share/applications"));
     }
-    let desktop = candidates.iter().find(|candidate| candidate.is_file())
+    let desktop = directories.iter().filter_map(|directory| fs::read_dir(directory).ok())
+        .flatten().filter_map(Result::ok).map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "desktop")
+            && path.file_name().is_some_and(|name| name.to_string_lossy().to_ascii_lowercase().contains("veloce")))
         .ok_or("Veloce wurde nicht als Linux-Desktop-Anwendung gefunden. Installiere zuerst das DEB- oder RPM-Paket; ein nicht integriertes AppImage kann hier nicht als Standardbrowser gesetzt werden.")?;
-    let entry = fs::read_to_string(desktop)
+    let desktop_name = desktop.file_name().and_then(|name| name.to_str())
+        .ok_or("Der Veloce-Desktop-Eintrag hat einen ungültigen Dateinamen.")?;
+    let entry = fs::read_to_string(&desktop)
         .map_err(|error| format!("Veloce-Desktop-Datei konnte nicht gelesen werden: {error}"))?;
     if !entry.lines().any(|line| line.starts_with("Exec=") && line.contains("%u"))
         || !entry.lines().any(|line| line.starts_with("MimeType=") && line.contains("x-scheme-handler/http;") && line.contains("x-scheme-handler/https;")) {
         return Err("Die installierte Veloce-Desktop-Datei kann HTTP-/HTTPS-Links nicht zuverlässig übernehmen. Installiere die aktuelle Veloce-Version erneut.".into());
     }
     let status = Command::new("xdg-mime")
-        .args(["default", DESKTOP, "x-scheme-handler/http", "x-scheme-handler/https"])
+        .args(["default", desktop_name, "x-scheme-handler/http", "x-scheme-handler/https"])
         .status()
         .map_err(|error| format!("xdg-mime ist für die Standardbrowser-Auswahl nicht verfügbar: {error}"))?;
     if !status.success() {
@@ -1081,14 +1085,14 @@ fn register_default_browser_linux() -> Result<(), String> {
     }
     // Desktop environments may keep an additional browser preference.
     let _ = Command::new("xdg-settings")
-        .args(["set", "default-web-browser", DESKTOP])
+        .args(["set", "default-web-browser", desktop_name])
         .status();
     for scheme in ["http", "https"] {
         let output = Command::new("xdg-mime")
             .args(["query", "default", &format!("x-scheme-handler/{scheme}")])
             .output()
             .map_err(|error| format!("Linux-Standardbrowser konnte nicht geprüft werden: {error}"))?;
-        if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != DESKTOP {
+        if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != desktop_name {
             return Err(format!("Linux hat Veloce nicht als Standard für {} bestätigt. Prüfe die Standard-Apps in deiner Desktop-Umgebung.", scheme.to_uppercase()));
         }
     }

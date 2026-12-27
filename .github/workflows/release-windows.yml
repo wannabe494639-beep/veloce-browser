@@ -305,8 +305,10 @@ jobs:
           package_name="$(dpkg-deb --field "$deb_file" Package)"
           dpkg-deb --field "$deb_file" Depends | tee "$deb_dir/requires.txt"
           sudo apt-get install -y "./$deb_file"
-          desktop_file="/usr/share/applications/veloce-browser.desktop"
+          desktop_file="$(dpkg-query -L "$package_name" | grep -E '^/usr/share/applications/[^/]+\.desktop$' | head -n 1)"
           test -f "$desktop_file"
+          echo "Installed desktop entry: $desktop_file"
+          cat "$desktop_file"
           grep -Eq '^Exec=.* %u$' "$desktop_file"
           grep -Fq 'MimeType=x-scheme-handler/http;x-scheme-handler/https;' "$desktop_file"
           dpkg-query --show "$package_name"
@@ -337,8 +339,10 @@ jobs:
           docker run --rm --volume "$rpm_dir:/rpms:ro" fedora:45 bash -lc '
             set -euo pipefail
             dnf install -y /rpms/*.rpm
-            desktop_file="/usr/share/applications/veloce-browser.desktop"
+            desktop_file="$(rpm -ql veloce-browser | grep -E '^/usr/share/applications/[^/]+\.desktop$' | head -n 1)"
             test -f "$desktop_file"
+            echo "Installed desktop entry: $desktop_file"
+            cat "$desktop_file"
             grep -Eq "^Exec=.* %u$" "$desktop_file"
             grep -Fq "MimeType=x-scheme-handler/http;x-scheme-handler/https;" "$desktop_file"
             rpm -q veloce-browser webkit2gtk4.1 gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav
