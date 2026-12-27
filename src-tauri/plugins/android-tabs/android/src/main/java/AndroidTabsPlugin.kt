@@ -244,6 +244,12 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
         parent.addView(container, index.coerceAtLeast(0), originalParams)
         root = container
         pageLayer = pages
+        // The shell WebView is intentionally reduced to the browser chrome
+        // while a page is active. Its JS innerHeight is therefore not the
+        // Activity viewport and must not feed back into page sizing.
+        container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applyLayout()
+        }
     }
 
     private fun registerFilePicker() {
@@ -602,6 +608,10 @@ class AndroidTabsPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun applyLayout() {
         val frame = root ?: return
+        // FrameLayout fills the Activity content area (excluding system bars).
+        // It remains full-sized even when the shell WebView is chrome-height.
+        if (frame.width > 0) viewportWidth = frame.width
+        if (frame.height > 0) viewportHeight = frame.height
         val pageTop = if (activeIsStart || chromePosition == "bottom") 0 else chromeHeight
         for ((id, view) in tabs) {
             // Keep the playing page resumed while its fullscreen custom view is

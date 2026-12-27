@@ -1,3 +1,9 @@
+# 0.1.26
+
+- Fix Android page height feedback: the native web page now uses the Activity container's measured size instead of the browser shell WebView's reduced height. Reapply layout when that container changes size.
+- Add persisted Dark Side interface design with deeper surfaces and coordinated tab, address bar, menu and settings styling on desktop and Android.
+- The mobile site view remains the Android default. Live device and video playback validation are still required.
+
 # 0.1.25
 
 - Add persisted New and Classic interface designs. Fresh profiles use New; older profiles keep Classic until changed.

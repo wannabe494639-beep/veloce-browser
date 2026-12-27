@@ -29,7 +29,7 @@ type SettingsData = {
   passwordAutosave: boolean;
   resumeVideoPlayback: boolean;
   theme: "graphite" | "oled";
-  design: "new" | "classic";
+  design: "new" | "classic" | "dark_side";
   accentColor: "violet" | "cyan" | "orange" | "green";
   youtubeVideoFill: boolean;
   youtubeHideInterruptions: boolean;
@@ -926,7 +926,7 @@ export default function App() {
             </>}
             {settingsSection === "appearance" && <>
               <h2>Aussehen</h2>
-              <label className="setting-row"><span><strong>Design</strong><small>Neu betont aktive Bereiche und Bedienelemente. Klassisch erhält die bisherige Veloce-Oberfläche.</small></span><select value={settings.design} onChange={(event) => changeSettings({design:event.target.value as SettingsData["design"]})}><option value="new">Neu</option><option value="classic">Klassisch</option></select></label>
+              <label className="setting-row"><span><strong>Design</strong><small>Dark Side ordnet Tabs, Leiste und Menüs mit tieferen Flächen und klarerem Fokus. Neu und Klassisch bleiben verfügbar.</small></span><select value={settings.design} onChange={(event) => changeSettings({design:event.target.value as SettingsData["design"]})}><option value="dark_side">Dark Side</option><option value="new">Neu</option><option value="classic">Klassisch</option></select></label>
               {IS_ANDROID_RUNTIME && <label className="setting-row"><span><strong>Browserleiste</strong><small>Leiste für die Bedienung mit einer Hand oben oder unten platzieren.</small></span><select value={settings.addressBarPosition} onChange={(event) => changeSettings({addressBarPosition:event.target.value as SettingsData["addressBarPosition"]})}><option value="top">Oben</option><option value="bottom">Unten</option></select></label>}
               <label className="setting-row"><span><strong>Oberflächenstil</strong><small>Graphit nutzt dunkle Grautöne; OLED setzt auf nahezu reines Schwarz.</small></span><select value={settings.theme} onChange={(event) => changeSettings({theme:event.target.value as SettingsData["theme"]})}><option value="graphite">Graphit</option><option value="oled">OLED-Schwarz</option></select></label>
               <label className="setting-row"><span><strong>Akzentfarbe</strong><small>Ändert Hervorhebungen und Fokusfarben in Veloce.</small></span><select value={settings.accentColor} onChange={(event) => changeSettings({accentColor:event.target.value as SettingsData["accentColor"]})}><option value="violet">Violett</option><option value="cyan">Cyan</option><option value="orange">Orange</option><option value="green">Grün</option></select></label>

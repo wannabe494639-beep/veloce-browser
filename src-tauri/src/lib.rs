@@ -5100,7 +5100,7 @@ fn save_settings_blocking(
     if !["graphite", "oled"].contains(&settings.theme.as_str()) {
         return Err("Dieses Erscheinungsbild ist ungültig.".into());
     }
-    if !["new", "classic"].contains(&settings.design.as_str()) {
+    if !["new", "classic", "dark_side"].contains(&settings.design.as_str()) {
         return Err("Dieses Design ist ungültig.".into());
     }
     if !["top", "bottom"].contains(&settings.address_bar_position.as_str()) {
