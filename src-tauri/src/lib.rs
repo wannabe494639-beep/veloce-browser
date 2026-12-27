@@ -902,7 +902,7 @@ fn reorder_shell_webview(
     // host is GtkBox; GtkFixed has no reorder method, so removing and putting
     // the shell back appends it to the stacking order while keeping its
     // allocation.
-    if let Ok(fixed_parent) = parent.downcast::<gtk::Fixed>() {
+    if let Ok(fixed_parent) = parent.clone().downcast::<gtk::Fixed>() {
         if above_pages {
             let allocation = shell_widget.allocation();
             fixed_parent.remove(&shell_widget);
