@@ -52,6 +52,10 @@ Der Linux-Build korrigiert die native GTK-Reihenfolge zwischen Shell-WebView und
 
 Benötigt werden je nach Distribution unter anderem WebKitGTK 4.1, GTK3, GStreamer und `xdg-utils`. Die CI prüft die DEB-Installation unter Ubuntu 22.04, die RPM-Installation unter Fedora 45 und den NixOS-Wrapper. Arch, Manjaro und openSUSE sind nicht vollständig als Laufzeitumgebung validiert. Details stehen in [docs/LINUX.md](docs/LINUX.md).
 
+## Flatpak / Flathub
+
+Das vollständige Flatpak-Manifest, die AppStream-Metadaten, die Desktop-Datei und die reproduzierbaren Offline-Quelllisten liegen unter [flatpak/](flatpak/). Das Manifest verwendet unter Linux WebKitGTK 4.1 und gewährt Netzwerk, Audio, GPU sowie ausschließlich dem Download-Ordner Zugriff. Ein lokaler Flatpak-Build benötigt `flatpak-builder` und den GNOME-51-Runtime; die Windows-Entwicklungsumgebung enthält diese Linux-Werkzeuge nicht. Vor einer Flathub-Freigabe muss außerdem eine projektweite Quelllizenz ergänzt werden, da das Repository aktuell bewusst keine Lizenz behauptet.
+
 ## Leistung und Speicher
 
 Die 300-MB-Leerlauf- und 700-MB-Zehn-Tab-Werte sind unverbindliche Messziele, keine harte Grenze. Webseiten, WebView-Prozesse, GPU und Treiber bestimmen den tatsächlichen Verbrauch. Veloce verwendet kein dauerhaftes Polling und keine experimentellen GPU-Abschaltflags.

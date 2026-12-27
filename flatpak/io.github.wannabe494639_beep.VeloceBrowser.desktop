@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Veloce Browser
+Comment=Fast, focused web browsing
+Exec=veloce-browser %U
+Icon=io.github.wannabe494639_beep.VeloceBrowser
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Keywords=Browser;Web;Privacy;Tabs;
+StartupNotify=true

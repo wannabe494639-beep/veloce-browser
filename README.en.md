@@ -52,6 +52,10 @@ The Linux build uses native GTK child ordering so menus and settings are not cov
 
 Linux packages require compatible WebKitGTK 4.1, GTK3, GStreamer and `xdg-utils` libraries. CI checks the DEB on Ubuntu 22.04, the RPM on Fedora 45 and the NixOS wrapper. Arch, Manjaro and openSUSE are not fully runtime-validated. See [docs/LINUX.md](docs/LINUX.md).
 
+## Flatpak / Flathub
+
+The complete Flatpak manifest, AppStream metadata, desktop file and reproducible offline dependency sources are in [flatpak/](flatpak/). The manifest uses WebKitGTK 4.1 on Linux and grants network, audio, GPU and only the Downloads directory. A local Flatpak build requires `flatpak-builder` and the GNOME 51 runtime; those Linux tools are not installed in the Windows development environment. Before Flathub approval, the project also needs a project-wide source license because the repository currently makes no license claim.
+
 ## Performance and data
 
 The 300-MB idle and 700-MB ten-tab values are evaluation targets, not hard limits. Actual usage depends on pages, WebView processes, GPU and drivers. Veloce avoids permanent polling and experimental GPU-disable flags.

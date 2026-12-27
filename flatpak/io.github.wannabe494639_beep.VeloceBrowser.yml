@@ -1,0 +1,70 @@
+app-id: io.github.wannabe494639_beep.VeloceBrowser
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: veloce-browser
+
+# The permissions are intentionally limited to what a browser needs:
+# network navigation, audio playback, hardware-accelerated graphics and the
+# user's Downloads directory. File chooser and open-file actions should use
+# the desktop portals instead of granting the whole home directory.
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-download:rw
+
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.node20
+  - org.freedesktop.Sdk.Extension.rust-stable
+
+build-options:
+  append-path: /usr/lib/sdk/node20/bin:/usr/lib/sdk/rust-stable/bin
+
+modules:
+  - name: veloce-browser
+    buildsystem: simple
+    build-options:
+      env:
+        HOME: /run/build/veloce-browser
+        CARGO_HOME: /run/build/veloce-browser/cargo
+        XDG_CACHE_HOME: /run/build/veloce-browser/flatpak-node/cache
+        npm_config_cache: /run/build/veloce-browser/flatpak-node/npm-cache
+        npm_config_offline: 'true'
+        npm_config_audit: 'false'
+        npm_config_fund: 'false'
+    sources:
+      - type: git
+        url: https://github.com/wannabe494639-beep/veloce-browser.git
+        tag: v0.1.33
+        commit: d4f4032eb136fc3ff05179d17e20aa23996eb4ae
+      - cargo-sources.json
+      - node-sources.json
+    build-commands:
+      - mkdir -p src-tauri/.cargo
+      - >-
+        printf '%s\n'
+        '[source.crates-io]'
+        'replace-with = "vendored-sources"'
+        ''
+        '[source.vendored-sources]'
+        'directory = "/run/build/veloce-browser/cargo/vendor"'
+        > src-tauri/.cargo/config.toml
+      - npm ci --offline --ignore-scripts
+      - npm run build
+      - npm run tauri build -- --bundles deb
+      - mkdir -p deb-extract
+      - ar -x src-tauri/target/release/bundle/deb/*.deb --output deb-extract
+      - tar -C deb-extract -xf deb-extract/data.tar.gz
+      - install -Dm755 deb-extract/usr/bin/veloce-browser /app/bin/veloce-browser
+      - >-
+        if [ -d deb-extract/usr/lib/veloce-browser ]; then
+        mkdir -p /app/lib/veloce-browser;
+        cp -a deb-extract/usr/lib/veloce-browser/. /app/lib/veloce-browser/;
+        fi
+      - install -Dm644 io.github.wannabe494639_beep.VeloceBrowser.desktop /app/share/applications/io.github.wannabe494639_beep.VeloceBrowser.desktop
+      - install -Dm644 io.github.wannabe494639_beep.VeloceBrowser.metainfo.xml /app/share/metainfo/io.github.wannabe494639_beep.VeloceBrowser.metainfo.xml
+      - install -Dm644 src-tauri/assets/veloce-icon.svg /app/share/icons/hicolor/scalable/apps/io.github.wannabe494639_beep.VeloceBrowser.svg
