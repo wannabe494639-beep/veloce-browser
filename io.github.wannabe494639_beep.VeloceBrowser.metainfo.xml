@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.wannabe494639_beep.VeloceBrowser</id>
+  <launchable type="desktop-id">io.github.wannabe494639_beep.VeloceBrowser.desktop</launchable>
+  <name>Veloce Browser</name>
+  <developer id="io.github.wannabe494639-beep">
+    <name>Veloce Browser contributors</name>
+  </developer>
+  <summary>Fast, focused web browsing</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <!-- The repository currently has no project-wide license. This explicit
+       marker is honest, but Flathub review requires the project owner to add
+       an approved source license before publication. -->
+  <project_license>LicenseRef-proprietary</project_license>
+  <url type="homepage">https://github.com/wannabe494639-beep/veloce-browser</url>
+  <url type="bugtracker">https://github.com/wannabe494639-beep/veloce-browser/issues</url>
+  <url type="vcs-browser">https://github.com/wannabe494639-beep/veloce-browser</url>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <keywords>
+    <keyword>Browser</keyword>
+    <keyword>Web</keyword>
+    <keyword>Privacy</keyword>
+    <keyword>Tabs</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="dark">#101114</color>
+  </branding>
+  <description>
+    <p>Veloce is a focused desktop web browser built with Tauri, Rust, React and the platform web engine.</p>
+    <p>It keeps tabs, navigation, downloads, bookmarks, history and settings in one quiet interface. On Linux it uses WebKitGTK; on Windows it uses Microsoft WebView2.</p>
+    <p>The Flatpak grants network access, audio playback, hardware graphics acceleration and read/write access to the user's Downloads folder. Other files are selected through desktop portals where available.</p>
+  </description>
+  <releases>
+    <release version="0.1.33" date="2026-12-27">
+      <description>
+        <p>Initial Flatpak packaging preparation with Linux WebKitGTK integration and native download-folder access.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
