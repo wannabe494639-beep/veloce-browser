@@ -1,3 +1,7 @@
+# 0.1.29
+
+- Correct a Linux-only Rust format-string error that blocked the Linux package build for 0.1.28. This version carries the same Liquid Glass and Linux integration changes.
+
 # 0.1.28
 
 - Rework Liquid Glass as a dark neutral surface without the previous blue cast. Add a persisted 0–100 intensity control and neutral, warm, and subtle violet tints. The Android chrome keeps mobile dimensions in this design.

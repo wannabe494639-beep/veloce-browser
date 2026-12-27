@@ -1089,7 +1089,7 @@ fn register_default_browser_linux() -> Result<(), String> {
             .output()
             .map_err(|error| format!("Linux-Standardbrowser konnte nicht geprüft werden: {error}"))?;
         if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != DESKTOP {
-            return Err(format!("Linux hat Veloce nicht als Standard für {scheme.to_uppercase()} bestätigt. Prüfe die Standard-Apps in deiner Desktop-Umgebung."));
+            return Err(format!("Linux hat Veloce nicht als Standard für {} bestätigt. Prüfe die Standard-Apps in deiner Desktop-Umgebung.", scheme.to_uppercase()));
         }
     }
     Ok(())
