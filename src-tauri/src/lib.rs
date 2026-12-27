@@ -889,12 +889,32 @@ fn reorder_shell_webview(
     let parent = shell_widget
         .parent()
         .ok_or_else(|| "Das GTK-Elternfenster der Veloce-Oberfläche wurde nicht gefunden.".to_string())?;
-    let container = parent
-        .downcast::<gtk::Container>()
-        .map_err(|_| "Das GTK-Elternfenster unterstützt keine native Reihenfolge.".to_string())?;
-    let last = container.children().len().saturating_sub(1) as i32;
-    container.reorder_child(&shell_widget, if above_pages { last } else { 0 });
-    Ok(())
+    // Tauri/Wry attaches the main and child WebViews to the window's default
+    // GtkBox. GTK 3 exposes `reorder_child` on concrete containers such as
+    // GtkBox, not on the deprecated generic GtkContainer type.
+    if let Ok(box_parent) = parent.clone().downcast::<gtk::Box>() {
+        let last = box_parent.children().len().saturating_sub(1) as i32;
+        box_parent.reorder_child(&shell_widget, if above_pages { last } else { 0 });
+        return Ok(());
+    }
+
+    // Compatibility fallback for a custom GtkFixed host. The standard Tauri
+    // host is GtkBox; GtkFixed has no reorder method, so removing and putting
+    // the shell back appends it to the stacking order while keeping its
+    // allocation.
+    if let Ok(fixed_parent) = parent.downcast::<gtk::Fixed>() {
+        if above_pages {
+            let allocation = shell_widget.allocation();
+            fixed_parent.remove(&shell_widget);
+            fixed_parent.put(&shell_widget, allocation.x(), allocation.y());
+        }
+        return Ok(());
+    }
+
+    Err(format!(
+        "Nicht unterstützter GTK-Parent für WebView-Reihenfolge: {}",
+        parent.type_().name()
+    ))
 }
 
 fn set_panel_overlay_blocking(
